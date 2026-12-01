@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Sparkles, Maximize2, Minimize2, ExternalLink, X, PlusCircle, RotateCcw } from "lucide-react";
+import { SERVICENOW_CONFIG } from "../config/servicenow.config";
 
 const SERVICE_NOW_URL = 
   (import.meta.env.VITE_SERVICENOW_URL as string) || 

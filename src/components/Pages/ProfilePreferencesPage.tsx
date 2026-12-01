@@ -10,6 +10,13 @@ interface ProfilePreferencesPageProps {
 }
 
 export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({ portalData, onNavigate, onLogout }) => {
+  const [nowAssistEnabled, setNowAssistEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('sn_feature_now_assist_enabled') !== 'false';
+    }
+    return true;
+  });
+
   const [deflectionEnabled, setDeflectionEnabled] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('sn_feature_deflection_playbooks') !== 'false';
@@ -17,14 +24,108 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({ 
     return true;
   });
 
-  const toggleDeflection = () => {
-    const nextVal = !deflectionEnabled;
-    setDeflectionEnabled(nextVal);
+  const [disambiguationEnabled, setDisambiguationEnabled] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('sn_feature_deflection_playbooks', String(nextVal));
+      return localStorage.getItem('sn_feature_asset_disambiguation') !== 'false';
+    }
+    return true;
+  });
+
+  const [interactionTrackingEnabled, setInteractionTrackingEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('sn_feature_interaction_tracking') !== 'false';
+    }
+    return true;
+  });
+
+  const [liveAgentHandoffEnabled, setLiveAgentHandoffEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('sn_feature_live_agent_handoff') !== 'false';
+    }
+    return true;
+  });
+
+  const [inlineCardsEnabled, setInlineCardsEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('sn_feature_inline_cards') !== 'false';
+    }
+    return true;
+  });
+
+  const [responseFeedbackEnabled, setResponseFeedbackEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('sn_feature_response_feedback') !== 'false';
+    }
+    return true;
+  });
+
+  const updateFeatureToggle = (key: string, val: boolean, setter: (v: boolean) => void) => {
+    setter(val);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(key, String(val));
       window.dispatchEvent(new Event('storage'));
     }
   };
+
+  const activeFeaturesCount = [
+    deflectionEnabled,
+    disambiguationEnabled,
+    interactionTrackingEnabled,
+    liveAgentHandoffEnabled,
+    inlineCardsEnabled,
+    responseFeedbackEnabled
+  ].filter(Boolean).length;
+
+  const aiPreferenceItems = [
+    {
+      id: 'deflection',
+      key: 'sn_feature_deflection_playbooks',
+      title: 'Self-Service Deflection Playbooks',
+      desc: 'Offer intelligent equipment diagnostics & check active outages before opening tickets',
+      enabled: deflectionEnabled,
+      setter: setDeflectionEnabled
+    },
+    {
+      id: 'disambiguation',
+      key: 'sn_feature_asset_disambiguation',
+      title: 'Dynamic Asset Disambiguation & Clarification',
+      desc: 'Autonomously clarify multi-line SIMs, circuits, and voice trunks before proposing equipment diagnostics',
+      enabled: disambiguationEnabled,
+      setter: setDisambiguationEnabled
+    },
+    {
+      id: 'interaction_tracking',
+      key: 'sn_feature_interaction_tracking',
+      title: 'Persistent Interaction Tracking (IMS Sessions)',
+      desc: 'Automatically maintain persistent session IDs (IMSxxxxxxx) across chats, linking resolved diagnostics & support cases',
+      enabled: interactionTrackingEnabled,
+      setter: setInteractionTrackingEnabled
+    },
+    {
+      id: 'live_agent_handoff',
+      key: 'sn_feature_live_agent_handoff',
+      title: 'Live Agent Handoff & GenAI Summary',
+      desc: 'Route to Tier-2 NOC queue with autonomous conversational handoff summary when requesting a human agent',
+      enabled: liveAgentHandoffEnabled,
+      setter: setLiveAgentHandoffEnabled
+    },
+    {
+      id: 'inline_cards',
+      key: 'sn_feature_inline_cards',
+      title: 'Inline Interactive Telecom Cards',
+      desc: 'Render actionable visual cards and asset pickers for circuits, SIMs, and cases directly within the chat feed',
+      enabled: inlineCardsEnabled,
+      setter: setInlineCardsEnabled
+    },
+    {
+      id: 'response_feedback',
+      key: 'sn_feature_response_feedback',
+      title: 'Response Quality Micro-Feedback (👍 / 👎)',
+      desc: 'Enable thumbs up / down feedback buttons under each Now Assist diagnostic response to track resolution quality',
+      enabled: responseFeedbackEnabled,
+      setter: setResponseFeedbackEnabled
+    }
+  ];
 
   return (
     <div className="space-y-6">
@@ -34,7 +135,7 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({ 
         description="Manage customer profile, communication preferences and security."
       />
 
-      <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+      <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr] items-start">
         <Card className="p-6 space-y-4">
           <h3 className="font-bold text-slate-900 text-base">Contact details</h3>
           <div className="space-y-3 text-xs">
@@ -74,48 +175,105 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({ 
             </div>
           </Card>
 
-          <Card className="p-6 space-y-3 border-purple-100 shadow-xs">
-            <div className="flex items-center justify-between">
+          <Card className="p-6 space-y-4 border-purple-100 shadow-xs">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-purple-600" />
+                <Sparkles className={`w-4 h-4 ${nowAssistEnabled ? 'text-purple-600' : 'text-slate-400'}`} />
                 <h3 className="font-bold text-slate-900 text-base">Now Assist AI Preferences</h3>
               </div>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors ${
-                deflectionEnabled ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-600'
+              <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full transition-colors ${
+                !nowAssistEnabled
+                  ? 'bg-rose-100 text-rose-700'
+                  : activeFeaturesCount > 0
+                  ? 'bg-purple-100 text-purple-800'
+                  : 'bg-slate-100 text-slate-600'
               }`}>
-                {deflectionEnabled ? 'ACTIVE' : 'STANDARD'}
+                {!nowAssistEnabled
+                  ? 'ASSISTANT DISABLED'
+                  : activeFeaturesCount === aiPreferenceItems.length
+                  ? 'ALL ACTIVE (6/6)'
+                  : `${activeFeaturesCount}/${aiPreferenceItems.length} ACTIVE`}
               </span>
             </div>
             
             <p className="text-xs text-slate-500 leading-relaxed">
-              Configure intelligent telecom self-service diagnostic playbooks and case deflection behavior.
+              Configure intelligent telecom self-service diagnostic playbooks, interaction tracking, and AI triage behavior.
             </p>
 
-            <div className="p-3.5 rounded-xl bg-purple-50/50 border border-purple-100/80 flex items-center justify-between">
-              <div className="space-y-0.5 pr-4">
-                <div className="font-semibold text-xs text-slate-800">
-                  Self-Service Deflection Playbooks
+            {/* Master Now Assist Switch */}
+            <div className={`p-3.5 rounded-xl border transition-all flex items-center justify-between ${
+              nowAssistEnabled
+                ? 'bg-[#032D42]/5 border-[#032D42]/20 shadow-2xs'
+                : 'bg-rose-50/70 border-rose-200'
+            }`}>
+              <div className="space-y-0.5 pr-3">
+                <div className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
+                  Enable Now Assist AI Assistant
+                  <span className={`w-2 h-2 rounded-full ${nowAssistEnabled ? 'bg-[#62D84E]' : 'bg-rose-400'}`} />
                 </div>
-                <div className="text-[11px] text-slate-500 leading-tight">
-                  Offer step-by-step equipment diagnostics & check active outages before opening tickets
+                <div className="text-[11px] text-slate-600 leading-tight">
+                  Master switch controlling virtual agent responses, contextual triage, and automated case workflows
                 </div>
               </div>
-              
               <button
                 type="button"
                 role="switch"
-                aria-checked={deflectionEnabled}
-                onClick={toggleDeflection}
-                className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  deflectionEnabled ? 'bg-purple-600' : 'bg-slate-300'
+                aria-label="Enable Now Assist AI Assistant"
+                aria-checked={nowAssistEnabled}
+                onClick={() => updateFeatureToggle('sn_feature_now_assist_enabled', !nowAssistEnabled, setNowAssistEnabled)}
+                className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#092E4C] focus-visible:ring-offset-2 ${
+                  nowAssistEnabled ? 'bg-[#032D42]' : 'bg-slate-300'
                 }`}
               >
                 <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                    deflectionEnabled ? 'translate-x-5' : 'translate-x-0'
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${
+                    nowAssistEnabled ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
               </button>
+            </div>
+
+            <div className={`space-y-2.5 pt-1 transition-opacity ${!nowAssistEnabled ? 'opacity-55 pointer-events-none select-none' : ''}`}>
+              {aiPreferenceItems.map((pref) => (
+                <div
+                  key={pref.id}
+                  className={`p-3 rounded-xl border transition-all flex items-center justify-between ${
+                    pref.enabled && nowAssistEnabled
+                      ? 'bg-purple-50/40 border-purple-100/90 shadow-2xs' 
+                      : 'bg-slate-50/60 border-slate-100 opacity-80'
+                  }`}
+                >
+                  <div className="space-y-0.5 pr-3">
+                    <div className="font-semibold text-xs text-slate-800 flex items-center gap-1.5">
+                      {pref.title}
+                      {pref.enabled && nowAssistEnabled && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500 leading-tight">
+                      {pref.desc}
+                    </div>
+                  </div>
+                  
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label={pref.title}
+                    aria-checked={pref.enabled}
+                    disabled={!nowAssistEnabled}
+                    onClick={() => updateFeatureToggle(pref.key, !pref.enabled, pref.setter)}
+                    className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed ${
+                      pref.enabled ? 'bg-purple-600' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${
+                        pref.enabled ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              ))}
             </div>
           </Card>
 

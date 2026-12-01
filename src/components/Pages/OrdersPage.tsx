@@ -88,7 +88,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ onNavigate }) => {
             className="flex items-center gap-1.5 text-xs py-2 px-3 shadow-sm font-semibold"
           >
             <PlusCircle className="h-3.5 w-3.5" />
-            <span>+ Request New Service</span>
+            <span>Request New Service</span>
           </Button>
         </div>
       </div>
@@ -122,7 +122,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ onNavigate }) => {
       {loading ? (
         <div className="flex flex-col items-center justify-center p-16 space-y-3">
           <RefreshCw className="h-8 w-8 animate-spin text-teal-600" />
-          <span className="text-sm font-semibold text-slate-600">Loading project orders from ServiceNow...</span>
+          <span className="text-sm font-semibold text-slate-600">Loading enterprise fulfillment orders...</span>
         </div>
       ) : filteredOrders.length === 0 ? (
         <Card className="p-12 text-center">

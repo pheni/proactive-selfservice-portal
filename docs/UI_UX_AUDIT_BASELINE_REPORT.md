@@ -1,0 +1,31 @@
+# B2B Selfcare Portal — UI/UX & Now Assist Design Audit Baseline
+
+**Audit Date:** 2026-11-25  
+**Target:** `http://localhost:3002` (`telecom-selfcare-portal-v2` + mirrored `proactive-selfservice-portal`)  
+**Architecture:** Headless React + Tailwind CSS v4 portal backed by ServiceNow Scripted REST (`/api/sn_itsm_gen_ai/b2c_telecom_selfcare/nlq-chat`) + `OneExtendUtil` Now LLM  
+**Viewports Audited:** Desktop (`1366×768`), Tablet (`768×1024`), Mobile (`390×844`)  
+**Console Errors Observed:** `0` across all audited screens and flows  
+**Overall Design Health:** **Needs Work**
+
+---
+
+## Check-Off Baseline Matrix (`F-01` – `F-16`)
+
+| Status | ID | Screen / Component | Area | Issue | Severity | Evidence | Target File(s) |
+| :---: | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
+| [x] | **F-01** | Services Hub | Portal | Table overflows scroll wrapper (`+121.01px` desktop, `+447.41px` tablet); `<th>` `68.39px` tall; `Service Name` `99.65px` wide | **P0** | Verified fixed: `1039.20px == 1039.20px` desktop (`0px` overflow), auto-cards `<1024px` | `src/components/Pages/MyServicesPage.tsx` |
+| [x] | **F-02** | Support Center | B2B / Boundary | Literal `"undefined"` in `CS0001270–1272`; Tablet `"Investigating"` clipped to `"Inve"` by row button | **P0** | Verified fixed: `hasUndefined: false`; stacked responsive rows (`statusOverlapsAsk: false` at `768px`) | `src/components/Pages/ActiveCasesPage.tsx`, `src/services/servicenowApi.ts` |
+| [x] | **F-03** | Dashboard | B2B | Contradictory `"0% Compliant"` + `"All circuits telemetry within nominal thresholds"` with active P1 outage; leading `"· Pune Technical Center"` | **P1** | Verified fixed: `"Active Fault"` + amber `"96.4% Compliant"` + pill `"Pune Technical Center"` (`hasStrayDotLocation: false`) | `src/components/Pages/OverviewDashboard.tsx` |
+| [x] | **F-04** | Case Detail | Boundary | Raw 32-hex `sys_id` (`3f2213e32b589f5416f8f0aef291bfbb`) in `Asset ID` & `Service Circuit`; duplicate `"Confirm Resolution"` CTA | **P1** | Verified fixed: displays `DIA-500-BLR-01`, `hex32Matches: []`, `closeBtnCount: 1` | `src/components/Pages/ActiveCaseDetailPage.tsx`, `src/services/servicenowApi.ts` |
+| [x] | **F-05** | Now Assist Chat | Chat / Boundary | Missing GFM tables, fenced code blocks, headings, clickable URLs, and long-token `overflow-wrap: anywhere` | **P1** | Implemented safe parser + `break-words [overflow-wrap:anywhere]` & `line-clamp-2` cards | `src/components/ServiceNowAutonomousNLQChat.tsx` |
+| [x] | **F-06** | Profile / Header / Chat | Accessibility | `focus:outline-none` without replacement focus ring; clickable `<div>` triggers; missing `role="dialog" aria-modal="true"` | **P1** | Verified fixed: `focus-visible` rings on header `<button>`s, sidebar logo `<button>`, 7 switches; `role="dialog"` + `aria-modal="true"` | `src/components/TopHeaderBar.tsx`, `src/components/NavigationSidebar.tsx`, `src/components/Pages/ProfilePreferencesPage.tsx`, `src/components/ServiceNowAutonomousNLQChat.tsx` |
+| [x] | **F-07** | Portal-wide | Accessibility | `text-slate-400` contrast fails WCAG AA (`2.38–2.56:1`); sub-24px targets | **P1** | Verified fixed: `text-slate-600`, `28×28px` feedback/Refresh/Back, `44×24px` switches, `>=24px` inline case links & filter pills | `src/components/ServiceNowAutonomousNLQChat.tsx`, `src/components/Pages/ActiveCaseDetailPage.tsx`, `src/components/Pages/ActiveCasesPage.tsx`, `src/components/Pages/OverviewDashboard.tsx`, `src/components/Pages/ProfilePreferencesPage.tsx` |
+| [x] | **F-08** | Portal Shell | Portal | Fixed `"Ask Now Assist"` FAB overlaps Desktop lower-right Dashboard card, Support Center row 4 actions, and Case Detail `Service Circuit` | **P1** | Verified fixed: `pb-24` across all breakpoints leaves `~30.3px`–`30.5px` clearance above FAB | `src/App.tsx` |
+| [x] | **F-09** | Now Assist Chat | Chat | Mobile `390×844` header stacks 3 rows, subtitle truncates, `25.88px` `<textarea>` clips 2-line placeholder, inline cards cut cleanly | **P2** | Verified fixed: `384.80×844.00px` sheet, single-row header, scrollable chips row, `1`-line placeholder (`30px` H) | `src/components/ServiceNowAutonomousNLQChat.tsx` |
+| [x] | **F-10** | Top Header | B2B | Org name hidden `<1280px` (`hidden xl:inline`), flashes `"Enterprise Account"` during initial sync | **P2** | Verified fixed: org text visible on `768px` tablet (`sm:inline`) with loading skeleton shimmer | `src/components/TopHeaderBar.tsx` |
+| [x] | **F-11** | Dashboard | Portal | Initial sync flashes `"0"` KPIs instead of skeletons; KPI Card 1 wraps to `109.6px` vs `97.59px` | **P2** | Verified fixed: pulse skeletons on initial sync + equal `248.20×110.00px` KPI cards | `src/components/Pages/OverviewDashboard.tsx` |
+| [x] | **F-12** | Now Assist Chat | Chat | Missing Copy button, `"Jump to latest"` scroll pill, `2000`-char counter (`maxLength`), and Retry error banner | **P2** | Verified fixed: `Copy`/`Copied`, `"Jump to latest"` pill, `maxLength={2000}` (`2000/2000`), styled Retry card | `src/components/ServiceNowAutonomousNLQChat.tsx` |
+| [x] | **F-13** | Cross-Page Tokens | Portal | 5 accent palettes, 2 incompatible table designs, `"Ask Now Assist"` icon mismatch (`Bot` vs `Sparkles`), unused `--color-brand: #e11d48` | **P2** | Unified Deep Navy `#092E4C` + Teal `#0D9488` buttons (Indigo reserved for Now Assist AI badges), `Sparkles` icons, and light `slate-50` table headers across active pages (unused legacy prototype files untouched on disk) | `src/index.css`, `src/components/Pages/ActiveCasesPage.tsx`, `src/components/Pages/MyServicesPage.tsx`, `src/components/Pages/ActiveCaseDetailPage.tsx` |
+| [x] | **F-14** | Orders | Portal | Double-plus CTA copy (`<PlusCircle />` icon + `"+ Request New Service"`) | **P3** | Verified fixed: reads `"Request New Service"` | `src/components/Pages/OrdersPage.tsx` |
+| [x] | **F-15** | Billing | B2B | Hardcoded `£` GBP currency symbol while model falls back to `'USD'` | **P2** | Verified fixed: locked to `currency: 'GBP'`, `0` USD/`$` labels | `src/components/Pages/BillingPage.tsx` |
+| [x] | **F-16** | Dashboard | Polish | Hardcoded `"Good afternoon, ..."` regardless of local time of day | **P3** | Verified fixed: dynamic time greeting (`"Good evening, Goutam"` after 6pm) | `src/components/Pages/OverviewDashboard.tsx` |

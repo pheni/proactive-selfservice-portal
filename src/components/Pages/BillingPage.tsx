@@ -93,7 +93,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
     id: 'None',
     billingPeriod: 'N/A',
     amount: 0,
-    currency: 'USD',
+    currency: 'GBP',
     status: 'None',
     dueDate: 'N/A',
     paymentMethod: 'None',
@@ -166,7 +166,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
             className="flex items-center gap-1.5 text-xs py-2 px-3 shadow-sm font-semibold"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>+ Add Payment Mandate</span>
+            <span>Add Payment Mandate</span>
           </Button>
         </div>
       </div>
@@ -248,7 +248,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
             </div>
             <h3 className="text-lg font-bold text-slate-900 mt-1">Consolidated Telecom Statement · {latestBill.billingPeriod}</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Governed under Master Services Agreement <span className="font-mono font-bold text-slate-700">CONT-00283</span> · Tata B2B Enterprise Services
+              Governed under Master Services Agreement <span className="font-mono font-bold text-slate-700">CONT-00283</span> · {portalData.account || 'Enterprise Account'}
             </p>
           </div>
 
@@ -290,19 +290,19 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                 onClick={() => setActiveDomain('wan')}
                 className={`px-3 py-1 rounded-lg transition ${activeDomain === 'wan' ? 'bg-white text-slate-900 shadow-xs' : 'hover:text-slate-900'}`}
               >
-                Core WAN (4)
+                Core WAN ({portalData.serviceMetrics?.core_wan ?? portalData.servicesList.filter(s => s.category === 'Core WAN & Circuits' || s.category === 'SD-WAN' || s.category === 'Router').length})
               </button>
               <button
                 onClick={() => setActiveDomain('fiber')}
                 className={`px-3 py-1 rounded-lg transition ${activeDomain === 'fiber' ? 'bg-white text-slate-900 shadow-xs' : 'hover:text-slate-900'}`}
               >
-                Fiber Links (3)
+                Fiber Links ({portalData.serviceMetrics?.fiber_broadband ?? portalData.servicesList.filter(s => s.category === 'Fiber Broadband' || s.category === 'Cloud Connect').length})
               </button>
               <button
                 onClick={() => setActiveDomain('mobile')}
                 className={`px-3 py-1 rounded-lg transition ${activeDomain === 'mobile' ? 'bg-white text-slate-900 shadow-xs' : 'hover:text-slate-900'}`}
               >
-                Mobile Fleet (156)
+                Mobile Fleet ({portalData.serviceMetrics?.mobile_fleet ?? portalData.servicesList.filter(s => s.category === 'Mobile Fleet & SIMs').length})
               </button>
             </div>
           </div>
@@ -315,7 +315,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                   <Network className="h-4 w-4 text-teal-600" />
                   <span className="font-bold text-slate-700">Core WAN Circuits</span>
                 </div>
-                <Badge tone="green">4 Circuits</Badge>
+                <Badge tone="green">{portalData.serviceMetrics?.core_wan ?? portalData.servicesList.filter(s => s.category === 'Core WAN & Circuits' || s.category === 'SD-WAN' || s.category === 'Router').length} Circuits</Badge>
               </div>
               <div className="mt-2 text-lg font-black text-slate-900 font-mono">
                 £{latestBill.breakdown.fixedCircuits.toLocaleString(undefined, { minimumFractionDigits: 2 })}
@@ -333,7 +333,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                   <Smartphone className="h-4 w-4 text-purple-600" />
                   <span className="font-bold text-slate-700">Mobile Fleet & SIMs</span>
                 </div>
-                <Badge tone="purple">156 Lines</Badge>
+                <Badge tone="purple">{portalData.serviceMetrics?.mobile_fleet ?? portalData.servicesList.filter(s => s.category === 'Mobile Fleet & SIMs').length} Lines</Badge>
               </div>
               <div className="mt-2 text-lg font-black text-slate-900 font-mono">
                 £{latestBill.breakdown.mobileFleet.toLocaleString(undefined, { minimumFractionDigits: 2 })}
@@ -351,7 +351,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                   <Wifi className="h-4 w-4 text-blue-600" />
                   <span className="font-bold text-slate-700">Fiber Broadband</span>
                 </div>
-                <Badge tone="blue">3 Links</Badge>
+                <Badge tone="blue">{portalData.serviceMetrics?.fiber_broadband ?? portalData.servicesList.filter(s => s.category === 'Fiber Broadband' || s.category === 'Cloud Connect').length} Links</Badge>
               </div>
               <div className="mt-2 text-lg font-black text-slate-900 font-mono">
                 £{latestBill.breakdown.fiberBroadband.toLocaleString(undefined, { minimumFractionDigits: 2 })}
@@ -663,7 +663,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <div>
                   <span className="text-slate-400 block text-[11px]">Billed Account</span>
-                  <b className="text-slate-900 text-sm">Tata B2B Enterprise Services</b>
+                  <b className="text-slate-900 text-sm">{portalData.account || 'Enterprise Account'}</b>
                 </div>
                 <div className="text-right">
                   <span className="text-slate-400 block text-[11px]">Total Statement Due</span>
@@ -674,63 +674,21 @@ export const BillingPage: React.FC<BillingPageProps> = ({
               </div>
 
               <div>
-                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2">Itemized Telecom Asset Line Items</h4>
+                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2">Contracted Telecom Asset Line Items</h4>
                 <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                  <div className="p-3 flex items-center justify-between bg-slate-50/50">
-                    <div>
-                      <div className="font-bold text-slate-900">1 Gbps Primary Optical MPLS Trunk (CKT-PUN-001)</div>
-                      <div className="text-[11px] text-slate-500">Core WAN · Pune Technical Center Hub</div>
-                    </div>
-                    <span className="font-mono font-bold text-slate-900">£1,800.00</span>
-                  </div>
-
-                  <div className="p-3 flex items-center justify-between bg-white">
-                    <div>
-                      <div className="font-bold text-slate-900">Enterprise SD-WAN Gateway (SDW-1000-MCH)</div>
-                      <div className="text-[11px] text-slate-500">Core WAN · Regional Logistics Hub, Manchester</div>
-                    </div>
-                    <span className="font-mono font-bold text-slate-900">£1,200.00</span>
-                  </div>
-
-                  <div className="p-3 flex items-center justify-between bg-slate-50/50">
-                    <div>
-                      <div className="font-bold text-slate-900">Cloud Connect Express 500M (CCE-500-SLG)</div>
-                      <div className="text-[11px] text-slate-500">AWS DirectConnect Cross-Connect · Slough Primary DC</div>
-                    </div>
-                    <span className="font-mono font-bold text-slate-900">£850.00</span>
-                  </div>
-
-                  <div className="p-3 flex items-center justify-between bg-white">
-                    <div>
-                      <div className="font-bold text-slate-900">Managed SIP Voice Trunking 30 Channels (SIP-30-LON)</div>
-                      <div className="text-[11px] text-slate-500">Corporate Telephony SBC Trunk · Head Office London</div>
-                    </div>
-                    <span className="font-mono font-bold text-slate-900">£350.00</span>
-                  </div>
-
-                  <div className="p-3 flex items-center justify-between bg-slate-50/50">
-                    <div>
-                      <div className="font-bold text-slate-900">Workplace Dedicated Optical Fibre (LON-CW-FIB-9002)</div>
-                      <div className="text-[11px] text-slate-500">Fiber Broadband · 1 Gbps / 1 Gbps Symmetrical · Canary Wharf</div>
-                    </div>
-                    <span className="font-mono font-bold text-slate-900">£1,100.00</span>
-                  </div>
-
-                  <div className="p-3 flex items-center justify-between bg-white">
-                    <div>
-                      <div className="font-bold text-slate-900">Mobile Fleet 5G Subscriptions Pool (156 SIMs)</div>
-                      <div className="text-[11px] text-slate-500">Logistics Zebra Rugged, Field Engineers, Exec Handsets, IoT M2M</div>
-                    </div>
-                    <span className="font-mono font-bold text-slate-900">£2,850.00</span>
-                  </div>
-
-                  <div className="p-3 flex items-center justify-between bg-slate-50/50">
-                    <div>
-                      <div className="font-bold text-slate-900">Bandwidth Bursting & International Roaming Passes</div>
-                      <div className="text-[11px] text-slate-500">Telemetry overages & UK/EU Cross-Border Roaming passes</div>
-                    </div>
-                    <span className="font-mono font-bold text-slate-900">£270.50</span>
-                  </div>
+                  {(portalData.servicesList && portalData.servicesList.length > 0) ? (
+                    portalData.servicesList.slice(0, 8).map((svc, idx) => (
+                      <div key={svc.sysId || svc.id || idx} className={`p-3 flex items-center justify-between ${idx % 2 === 0 ? 'bg-slate-50/50' : 'bg-white'}`}>
+                        <div>
+                          <div className="font-bold text-slate-900">{svc.name} ({svc.circuitId || svc.id})</div>
+                          <div className="text-[11px] text-slate-500">{svc.category} · {svc.location || 'Enterprise Site'}</div>
+                        </div>
+                        <span className="font-mono font-bold text-slate-700 text-[11px]">Included in MSA</span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="p-4 text-center text-slate-500">No active contracted line items found for this account.</div>
+                  )}
                 </div>
               </div>
 
@@ -863,7 +821,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                   <option>BACS Direct Debit Mandate (UK GBP)</option>
                   <option>SEPA B2B Direct Debit (Eurozone EUR)</option>
                   <option>Corporate Purchasing Card (P-Card)</option>
-                  <option>ACH Electronic Funds Transfer (US USD)</option>
+                  <option>CHAPS / BACS Electronic Funds Transfer (UK GBP)</option>
                 </select>
               </div>
 

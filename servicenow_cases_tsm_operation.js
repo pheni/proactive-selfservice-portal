@@ -27,6 +27,11 @@
         var caseGr = new GlideRecord('sn_customerservice_case');
         if (caseParam) {
             caseGr.addQuery('number', caseParam);
+            if (accountSysId) {
+                caseGr.addQuery('account', accountSysId);
+            } else if (userSysId) {
+                caseGr.addQuery('contact', userSysId);
+            }
         } else {
             if (stateParam === 'active') {
                 caseGr.addActiveQuery();
@@ -70,14 +75,38 @@
             var priority = (pVal === '1') ? 'P1' : (pVal === '2') ? 'P2' : (pVal === '3') ? 'P3' : 'P4';
             var status = (sVal === '6') ? 'Resolved' : (sVal === '7') ? 'Closed' : (sVal === '2') ? 'In Progress' : 'Open';
 
-            var slaPercentage = 72;
+            var slaPercentage = null;
             var slaBreached = false;
+            var slaName = '';
+            var slaStage = '';
+            var slaPlannedEndTime = '';
+            var slaTimeLeft = '';
             var slaGr = new GlideRecord('task_sla');
             slaGr.addQuery('task', caseSysId);
+            slaGr.setLimit(1);
             slaGr.query();
             if (slaGr.next()) {
-                slaPercentage = parseFloat(slaGr.getValue('percentage') || 72);
+                slaPercentage = slaGr.getValue('percentage') ? parseFloat(slaGr.getValue('percentage')) : null;
                 slaBreached = slaGr.getValue('has_breached') === 'true' || slaGr.getValue('has_breached') === '1';
+                slaName = slaGr.sla ? slaGr.sla.getDisplayValue() : '';
+                slaStage = slaGr.getDisplayValue('stage') || '';
+                slaPlannedEndTime = slaGr.getDisplayValue('planned_end_time') || '';
+                slaTimeLeft = slaGr.getDisplayValue('business_time_left') || '';
+            }
+
+            var attachments = [];
+            var attGr = new GlideRecord('sys_attachment');
+            attGr.addQuery('table_sys_id', caseSysId);
+            attGr.orderBy('sys_created_on');
+            attGr.query();
+            while (attGr.next()) {
+                attachments.push({
+                    sys_id: attGr.getUniqueValue(),
+                    file_name: attGr.getValue('file_name') || '',
+                    content_type: attGr.getValue('content_type') || '',
+                    size_bytes: parseInt(attGr.getValue('size_bytes') || '0', 10),
+                    sys_created_on: attGr.getValue('sys_created_on') || ''
+                });
             }
 
             var serviceName = '';
@@ -176,12 +205,18 @@
             var activities = [];
             var openedTime = caseGr.getValue('sys_created_on') || '';
             
-            // 1. Initial report activity
+            // 1. Initial report activity (avoid duplicating short_description when description is identical)
+            var shortDescVal = (caseGr.getValue('short_description') || '').trim();
+            var fullDescVal = (caseGr.getValue('description') || '').trim();
+            var initText = shortDescVal;
+            if (fullDescVal && fullDescVal.toLowerCase() !== shortDescVal.toLowerCase()) {
+                initText = shortDescVal ? (shortDescVal + '\n\n' + fullDescVal) : fullDescVal;
+            }
             activities.push({
                 id: 'act_init_' + caseSysId,
                 author: contactName || 'Customer',
                 role: 'Customer',
-                text: caseGr.getValue('short_description') + (caseGr.getValue('description') ? ('\n\n' + caseGr.getValue('description')) : ''),
+                text: initText,
                 timestamp: openedTime,
                 isUrgent: (pVal === '1')
             });
@@ -189,17 +224,19 @@
                 id: 'act_sys_' + caseSysId,
                 author: 'Service Assurance Automation',
                 role: 'System Automation',
-                text: 'Support case ' + caseGr.getValue('number') + ' initialized in ServiceNow. Assigned to ' + assignedName + ' Desk.',
+                text: 'Support case ' + caseGr.getValue('number') + ' initialized in Assurance Portal. Assigned to ' + assignedName + ' Desk.',
                 timestamp: openedTime,
                 isUrgent: false
             });
 
-            // 2. Journal entries from sys_journal_field
+            // 2. Journal entries from sys_journal_field (customer-visible comments only)
             var jfGr = new GlideRecord('sys_journal_field');
             jfGr.addQuery('element_id', caseSysId);
+            jfGr.addQuery('element', 'comments');
             jfGr.orderBy('sys_created_on');
             jfGr.query();
             var foundJournal = false;
+            var initPrefix = shortDescVal.toLowerCase().substring(0, 40);
             while (jfGr.next()) {
                 var jVal = (jfGr.getValue('value') || '').trim();
                 if (!jVal) continue;
@@ -212,10 +249,13 @@
                                     .replace(/^\[URGENT CUSTOMER UPDATE\]:\s*/i, '')
                                     .replace(/^\[Customer Update\]:\s*/i, '')
                                     .replace(/^\[Customer Self-Care\]:\s*/i, '');
+                if (initPrefix && cleanJVal.toLowerCase().indexOf(initPrefix) === 0 && cleanJVal.length <= (shortDescVal.length + 30)) {
+                    continue;
+                }
                 activities.push({
                     id: jfGr.getUniqueValue() || ('act_j_' + Math.random().toString(36).substr(2, 9)),
                     author: jAuthor,
-                    role: isCust ? 'Customer' : (jCreatedBy === 'system' ? 'System Automation' : 'ServiceNow Specialist'),
+                    role: isCust ? 'Customer' : (jCreatedBy === 'system' ? 'System Automation' : 'NOC Specialist'),
                     text: cleanJVal,
                     timestamp: jfGr.getValue('sys_created_on') || '',
                     isUrgent: cleanJVal.indexOf('P1') !== -1 || cleanJVal.indexOf('URGENT') !== -1
@@ -265,9 +305,13 @@
                 contact: contactName,
                 created_at: caseGr.getValue('sys_created_on'),
                 updated_at: caseGr.getValue('sys_updated_on'),
+                sla_name: slaName,
+                sla_stage: slaStage,
+                sla_planned_end_time: slaPlannedEndTime,
+                sla_time_left: slaTimeLeft,
                 sla_percentage: slaPercentage,
                 sla_breached: slaBreached,
-                sla_remaining_hours: slaBreached ? 0 : 1.2,
+                attachments: attachments,
                 activities: activities,
                 sold_product_linked: Boolean(caseGr.isValidField('sold_product') && caseGr.sold_product),
                 _source: 'tsm_database'

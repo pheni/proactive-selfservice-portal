@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { SERVICENOW_CONFIG } from "../config/servicenow.config";
 
 declare global {
   interface Window {

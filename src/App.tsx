@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { Sparkles } from 'lucide-react';
 import { PageType, PortalData, VirtualAssistantContext, NotificationItem, initialNotifications } from './types/portalTypes';
 import { serviceNowRestService } from './services/servicenowApi';
 import { serviceNowAuthService } from './services/servicenowAuth';
@@ -12,7 +13,6 @@ import { AuthenticationModal } from './components/Modals/AuthenticationModal';
 import { BusinessImpactModal } from './components/Modals/BusinessImpactModal';
 import { RestorationConfirmModal } from './components/Modals/RestorationConfirmModal';
 import { WebRTCCallModal } from './components/Modals/WebRTCCallModal';
-import { OttoAssistantModal } from './components/Modals/OttoAssistantModal';
 
 // Pages
 import { OverviewDashboard } from './components/Pages/OverviewDashboard';
@@ -30,9 +30,6 @@ import { CaseHistoryPage } from './components/Pages/CaseHistoryPage';
 import { ClosedCaseDetailPage } from './components/Pages/ClosedCaseDetailPage';
 import { ProfilePreferencesPage } from './components/Pages/ProfilePreferencesPage';
 import { SecurityPage } from './components/Pages/SecurityPage';
-import ServiceNowVirtualAgent from './components/ServiceNowVirtualAgent';
-import ServiceNowEngagementMessenger from './components/ServiceNowEngagementMessenger';
-import ServiceNowEnhancedChat from './components/ServiceNowEnhancedChat';
 import { ServiceNowAutonomousNLQChat } from './components/ServiceNowAutonomousNLQChat';
 
 
@@ -42,14 +39,25 @@ export function App() {
   });
 
   const [nlqChatOpen, setNlqChatOpen] = useState(false);
+  const [nlqContext, setNlqContext] = useState<VirtualAssistantContext | undefined>(undefined);
+  const [nlqTriggerId, setNlqTriggerId] = useState(0);
+  const [nowAssistEnabled, setNowAssistEnabled] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? localStorage.getItem('sn_feature_now_assist_enabled') !== 'false' : true
+  );
+
+  useEffect(() => {
+    const syncFeatureState = () => {
+      setNowAssistEnabled(localStorage.getItem('sn_feature_now_assist_enabled') !== 'false');
+    };
+    window.addEventListener('storage', syncFeatureState);
+    return () => window.removeEventListener('storage', syncFeatureState);
+  }, []);
   const [page, setPage] = useState<PageType>('dashboard');
   const [previousPage, setPreviousPage] = useState<PageType | undefined>(undefined);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [impactOpen, setImpactOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
-  const [vaOpen, setVaOpen] = useState(false);
-  const [vaContext, setVaContext] = useState<VirtualAssistantContext | undefined>(undefined);
   const [restInspectorOpen, setRestInspectorOpen] = useState(false);
   const [preselectedServiceId, setPreselectedServiceId] = useState<string | undefined>(undefined);
   
@@ -72,17 +80,21 @@ export function App() {
   const handleSyncBackend = async () => {
     setIsSyncing(true);
     try {
-      const [freshActive, freshClosed, freshServices, accountData, freshOrders, freshOutages, freshSla]: any = await Promise.all([
+      const [freshActive, freshClosed, freshServices, accountData, freshOrders, freshOutages, freshSla, freshNotifications]: any = await Promise.all([
         serviceNowRestService.fetchActiveCases(10, true),
         serviceNowRestService.fetchClosedCases(10, true),
         serviceNowRestService.fetchServices(),
         serviceNowRestService.fetchAccountDetails(),
         serviceNowRestService.fetchOrders(),
         serviceNowRestService.fetchOutages(),
-        serviceNowRestService.fetchSla()
+        serviceNowRestService.fetchSla(),
+        serviceNowRestService.fetchNotifications()
       ]);
       setOutages(freshOutages || []);
       setSlaData(freshSla || null);
+      if (Array.isArray(freshNotifications)) {
+        setNotifications(freshNotifications);
+      }
       const refreshedPortalData = serviceNowRestService.getPortalData();
       if (accountData?.accountName) {
         refreshedPortalData.account = accountData.accountName;
@@ -195,12 +207,9 @@ export function App() {
   };
 
   const openVirtualAssistant = (ctx?: VirtualAssistantContext) => {
-    setVaContext(ctx || {
-      caseNumber: portalData.caseNumber,
-      serviceName: portalData.service,
-      status: 'Monitoring'
-    });
-    setVaOpen(true);
+    setNlqContext(ctx);
+    setNlqTriggerId((prev) => prev + 1);
+    setNlqChatOpen(true);
   };
 
   const restConfig = serviceNowRestService.getRestConfig();
@@ -368,7 +377,7 @@ export function App() {
   if (page === 'security') content = <SecurityPage portalData={portalData} onLogout={handleLogout} />;
 
   return (
-    <div className="min-h-screen bg-[#F4F8FA] text-slate-900 font-sans flex">
+    <div className="min-h-screen bg-[#F4F8FA] text-slate-900 font-sans flex overflow-x-hidden max-w-full">
       
       {/* 1. Left Navigation Sidebar */}
       <NavigationSidebar
@@ -378,7 +387,6 @@ export function App() {
         portalData={portalData}
         onOpenClickToCall={() => setCallOpen(true)}
         onOpenRestInspector={() => setRestInspectorOpen(true)}
-        onOpenVirtualAssistant={openVirtualAssistant}
         isRestMockMode={!restConfig.isLiveMode}
         mobileMenuOpen={mobileMenu}
         setMobileMenuOpen={setMobileMenu}
@@ -389,7 +397,7 @@ export function App() {
       />
 
       {/* 2. Main Content Layout */}
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
+      <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden lg:pl-64">
         
         {/* Top Header Bar */}
         <TopHeaderBar
@@ -400,12 +408,15 @@ export function App() {
           mobileMenuOpen={mobileMenu}
           setMobileMenuOpen={setMobileMenu}
           unreadNotificationCount={unreadNotificationCount}
-          onOpenNlqChat={() => setNlqChatOpen(true)}
+          onOpenNlqChat={() => {
+            setNlqContext(undefined);
+            setNlqChatOpen(true);
+          }}
         />
 
         {/* Dynamic Page Container */}
-        <main className="min-h-[calc(100vh-4rem)] p-4 sm:p-6 lg:p-8">
-          <div className="mx-auto max-w-6xl">{content}</div>
+        <main className="min-h-[calc(100vh-4rem)] w-full min-w-0 p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-24">
+          <div className="mx-auto max-w-6xl min-w-0">{content}</div>
         </main>
       </div>
 
@@ -435,17 +446,6 @@ export function App() {
         portalData={portalData}
       />
 
-      <OttoAssistantModal
-        isOpen={vaOpen}
-        onClose={() => setVaOpen(false)}
-        context={vaContext}
-        portalData={portalData}
-        onOpenCall={() => {
-          setVaOpen(false);
-          setCallOpen(true);
-        }}
-      />
-
       {SERVICENOW_CONFIG.showRestInspector && (
         <ServiceNowRestInspector
           isOpen={restInspectorOpen}
@@ -453,30 +453,46 @@ export function App() {
         />
       )}
 
-      {/* Left Bottom: Customer Service Engagement Messenger (CSM Self-Service Hub) */}
-      {/* <ServiceNowEngagementMessenger key={authenticated ? "sn-em-auth" : "sn-em-guest"} /> */}
-
-
-
-      {/* Top Navbar Modal: Now Assist for TSM (Autonomous NLQ Chat) */}
+      {/* Unified Now Assist Virtual Agent Chat */}
       <ServiceNowAutonomousNLQChat
         isOpen={nlqChatOpen}
         onClose={() => setNlqChatOpen(false)}
         customerName={portalData.customer || ''}
         customerEmail={portalData.email || ''}
+        initialContext={nlqContext}
+        contextTriggerId={nlqTriggerId}
+        onNavigateToPage={(targetPage, param) => {
+          setNlqChatOpen(false);
+          go(targetPage, param);
+        }}
       />
 
-      {/* Right Bottom: Official ServiceNow Virtual Agent Portable Widget Client */}
-      {/* <ServiceNowVirtualAgent key={authenticated ? "sn-va-auth" : "sn-va-guest"} /> */}
-      <ServiceNowEnhancedChat
-        customer={{
-          name: portalData.customer || (typeof window !== 'undefined' ? (sessionStorage.getItem('sn_first_name') ? `${sessionStorage.getItem('sn_first_name')} ${sessionStorage.getItem('sn_last_name') || ''}`.trim() : null) : null) || 'Customer',
-          userName: (typeof window !== 'undefined' ? (sessionStorage.getItem('sn_username') || localStorage.getItem('sn_username')) : null) || '',
-          email: portalData.email || (typeof window !== 'undefined' ? (sessionStorage.getItem('sn_email') || localStorage.getItem('sn_email')) : null) || '',
-          accountName: portalData.account || ''
-        }}
-        endpointUrl={`${SERVICENOW_CONFIG.instanceUrl}/api/sn_itsm_gen_ai/b2c_telecom_selfcare/ai-chat`}
-      />
+      {/* Unified Floating Now Assist Launcher */}
+      {!nlqChatOpen && (
+        <button
+          type="button"
+          onClick={() => {
+            setNlqContext(undefined);
+            setNlqChatOpen(true);
+          }}
+          className={`fixed bottom-5 right-5 z-40 flex items-center gap-2.5 rounded-full px-4 py-2.5 text-xs font-semibold shadow-xl border transition-all hover:scale-[1.03] cursor-pointer ${
+            nowAssistEnabled
+              ? 'bg-[#032D42] hover:bg-[#0B4664] text-white border-[#1E5370]'
+              : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-300'
+          }`}
+          title={nowAssistEnabled ? 'Open Now Assist Virtual Agent' : 'Now Assist is currently disabled in Profile Preferences'}
+        >
+          <span className={`w-6 h-6 rounded-full flex items-center justify-center ${
+            nowAssistEnabled
+              ? 'bg-gradient-to-br from-[#4F52BD] to-[#7C3AED]'
+              : 'bg-slate-300'
+          }`}>
+            <Sparkles className="w-3.5 h-3.5 text-white" />
+          </span>
+          <span>{nowAssistEnabled ? 'Ask Now Assist' : 'Now Assist · Off'}</span>
+          <span className={`w-2 h-2 rounded-full ${nowAssistEnabled ? 'bg-[#62D84E]' : 'bg-slate-400'}`} />
+        </button>
+      )}
 
     </div>
   );

@@ -46,6 +46,18 @@ export const TopHeaderBar: React.FC<TopHeaderBarProps> = ({
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
+  const [nowAssistEnabled, setNowAssistEnabled] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? localStorage.getItem('sn_feature_now_assist_enabled') !== 'false' : true
+  );
+
+  useEffect(() => {
+    const syncFeatureState = () => {
+      setNowAssistEnabled(localStorage.getItem('sn_feature_now_assist_enabled') !== 'false');
+    };
+    window.addEventListener('storage', syncFeatureState);
+    return () => window.removeEventListener('storage', syncFeatureState);
+  }, []);
+
   // Federated Global Search state
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -84,7 +96,7 @@ export const TopHeaderBar: React.FC<TopHeaderBarProps> = ({
     const cases = allCases.filter(c =>
       (c.caseNumber && c.caseNumber.toLowerCase().includes(q)) ||
       (c.service && c.service.toLowerCase().includes(q)) ||
-      (c.description && c.description.toLowerCase().includes(q))
+      (('description' in c ? c.description : (c as any).resolutionSummary) || '').toLowerCase().includes(q)
     ).slice(0, 4);
 
     const orders = (serviceNowRestService.getOrders() || []).filter(o =>
@@ -106,41 +118,46 @@ export const TopHeaderBar: React.FC<TopHeaderBarProps> = ({
     .toUpperCase() || 'CU';
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 border-b border-slate-200 bg-white px-4 sm:px-6 shadow-xs">
-      <div className="flex w-full items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 flex h-16 w-full min-w-0 border-b border-slate-200 bg-white px-3 sm:px-5 xl:px-6 shadow-xs">
+      <div className="flex w-full min-w-0 items-center justify-between gap-2 xl:gap-4">
         
         {/* Left: Mobile hamburger & customer context */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0 shrink">
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden shrink-0"
             aria-label="Toggle mobile menu"
           >
             <Menu className="h-5 w-5" />
           </button>
 
-          <div 
+          <button
+            type="button"
             onClick={() => onNavigate('account')}
-            className="flex items-center gap-2 cursor-pointer group"
+            className="flex items-center gap-2 cursor-pointer group min-w-0 rounded-lg px-1 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
             title="View Account & Sites"
           >
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-50 text-teal-700 border border-teal-200/80 group-hover:bg-teal-100 transition">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 border border-teal-200/80 group-hover:bg-teal-100 transition">
               <Building2 className="h-4 w-4" />
             </div>
-            <div>
-              <b className="text-xs sm:text-sm text-slate-900 font-bold group-hover:text-teal-700 transition">
-                {portalData.customer}
+            <div className="min-w-0 flex items-center gap-1.5">
+              <b className="text-xs sm:text-sm text-slate-900 font-bold group-hover:text-teal-700 transition truncate max-w-[100px] sm:max-w-[150px] lg:max-w-none">
+                {portalData.customer || 'Account User'}
               </b>
-              <span className="hidden sm:inline text-xs text-slate-500 font-medium">
-                {' '}· {portalData.account || 'Enterprise Account'}
-              </span>
+              {portalData.account ? (
+                <span className="hidden sm:inline text-[11px] sm:text-xs text-slate-600 font-medium truncate max-w-[140px] lg:max-w-[240px] xl:max-w-none">
+                  · {portalData.account}
+                </span>
+              ) : (
+                <span className="hidden sm:inline-block h-3 w-28 rounded bg-slate-200 animate-pulse" aria-hidden="true" />
+              )}
             </div>
-          </div>
+          </button>
         </div>
 
         {/* Center: Global Quick Federated Search (TSM Federated Query per Reference PDF Page 2) */}
-        <div ref={searchContainerRef} className="relative hidden md:block">
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-white focus-within:bg-white focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/20 transition px-3.5 py-1.5 w-72 lg:w-96 text-xs text-slate-500 shadow-2xs">
+        <div ref={searchContainerRef} className="relative hidden md:block shrink-0">
+          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-white focus-within:bg-white focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/20 transition px-3 py-1.5 w-48 lg:w-60 xl:w-80 text-xs text-slate-500 shadow-2xs">
             <Search className="h-4 w-4 text-slate-400 shrink-0" />
             <input 
               type="text" 
@@ -182,7 +199,7 @@ export const TopHeaderBar: React.FC<TopHeaderBarProps> = ({
           {searchOpen && searchQuery.trim().length > 0 && (
             <div className="absolute left-0 right-0 top-full mt-2 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150 max-h-[460px] overflow-y-auto">
               <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                <span className="font-bold uppercase tracking-wider text-[10px]">TSM Federated Search Results</span>
+                <span className="font-bold uppercase tracking-wider text-[10px]">Enterprise Quick Search Results</span>
                 <span className="text-[10px]">Press ESC to close</span>
               </div>
 
@@ -314,7 +331,7 @@ export const TopHeaderBar: React.FC<TopHeaderBarProps> = ({
         </div>
 
         {/* Right Actions: Single Global Create Case Button, Bell Icon, User Profile Menu */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 xl:gap-3 shrink-0">
           
           {/* Primary Global Action: Single Create Case Button */}
           <button
@@ -340,24 +357,31 @@ export const TopHeaderBar: React.FC<TopHeaderBarProps> = ({
             )}
           </button>
 
-          {/* 3rd Chat: Now Assist TSM Button */}
+          {/* Unified Now Assist Launcher */}
           {onOpenNlqChat && (
             <button
               onClick={onOpenNlqChat}
-              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-700 hover:from-purple-700 hover:via-indigo-700 hover:to-purple-800 text-white px-3 py-1.5 text-xs font-bold transition shadow-xs hover:shadow-md group cursor-pointer border border-purple-400/30"
-              title="Open Now Assist for TSM (Autonomous NLQ Agent)"
+              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition shadow-xs group cursor-pointer border ${
+                nowAssistEnabled
+                  ? 'bg-[#032D42] hover:bg-[#0B4664] text-white border-[#1E5370] hover:shadow-md'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-500 border-slate-300'
+              }`}
+              title={nowAssistEnabled ? 'Open Now Assist Virtual Agent' : 'Now Assist is currently disabled in Profile Preferences'}
             >
-              <Sparkles className="h-3.5 w-3.5 text-amber-300 transition-transform group-hover:scale-110 animate-pulse" />
-              <span className="hidden md:inline font-semibold tracking-wide">Now Assist TSM</span>
-              <span className="md:hidden font-semibold">Now Assist</span>
+              <Sparkles className={`h-3.5 w-3.5 transition-transform group-hover:scale-110 ${nowAssistEnabled ? 'text-[#7AE868]' : 'text-slate-400'}`} />
+              <span className="font-semibold tracking-wide">Now Assist</span>
+              {!nowAssistEnabled && (
+                <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">Off</span>
+              )}
             </button>
           )}
 
           {/* Interactive User Profile Menu (Absorbs Profile & Security) */}
           <div className="relative" ref={profileRef}>
             <button
+              type="button"
               onClick={() => setProfileOpen(!profileOpen)}
-              className="flex items-center gap-2 p-1.5 rounded-xl hover:bg-slate-100 transition focus:outline-none"
+              className="flex items-center gap-2 p-1.5 rounded-xl hover:bg-slate-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 cursor-pointer"
               aria-label="User Account Menu"
             >
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#092E4C] text-xs font-black text-white shadow-xs ring-2 ring-teal-500/20">

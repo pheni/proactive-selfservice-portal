@@ -235,23 +235,28 @@ class ServiceNowAuthService {
   }
 
   /**
-   * Internal Table API headers (using platform integration credentials to avoid 401 on sn_customerservice_case)
+   * Internal Table API headers (uses configured integration token if provided, otherwise active session auth headers)
    */
   public getTableAuthHeaders(): Record<string, string> {
-    const adminToken = btoa("goutam:Ucpl@2009");
-    return {
-      "Accept": "application/json",
-      "Content-Type": "application/json",
-      "Authorization": `Basic ${adminToken}`
-    };
+    const integrationToken = typeof import.meta !== 'undefined' && import.meta.env
+      ? (import.meta.env.VITE_SERVICENOW_INTEGRATION_TOKEN as string)
+      : '';
+    if (integrationToken) {
+      return {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": `Basic ${integrationToken}`
+      };
+    }
+    return this.getAuthHeaders();
   }
 
   public getCurrentUser(): ServiceNowUser | null {
     if (typeof window === 'undefined') return null;
-    const username = sessionStorage.getItem('sn_username') || localStorage.getItem('sn_username') || SERVICENOW_CONFIG.defaultUsername || 'goutam.hazra';
-    const email = sessionStorage.getItem('sn_email') || localStorage.getItem('sn_email') || 'goutam.hazra@tataglobal.com';
-    const firstName = sessionStorage.getItem('sn_first_name') || localStorage.getItem('sn_first_name') || 'Goutam';
-    const lastName = sessionStorage.getItem('sn_last_name') || localStorage.getItem('sn_last_name') || 'Hazra';
+    const username = sessionStorage.getItem('sn_username') || localStorage.getItem('sn_username') || SERVICENOW_CONFIG.defaultUsername || '';
+    const email = sessionStorage.getItem('sn_email') || localStorage.getItem('sn_email') || '';
+    const firstName = sessionStorage.getItem('sn_first_name') || localStorage.getItem('sn_first_name') || '';
+    const lastName = sessionStorage.getItem('sn_last_name') || localStorage.getItem('sn_last_name') || '';
     const sysId = sessionStorage.getItem('sn_user_sys_id') || localStorage.getItem('sn_user_sys_id') || '';
 
     return {

@@ -75,24 +75,33 @@
 
         // 3. Resolve TSM Sold Product (sn_install_base_sold_product)
         var serviceId = body.serviceId || body.service_id || '';
+        var soldProductSysId = body.sold_product || body.soldProductSysId || '';
         var fullText = (gr.short_description + ' ' + gr.description);
         if (!serviceId) {
             var matchCkt = fullText.match(/CKT-[A-Z0-9-]+|DIA-[A-Z0-9-]+|SIP-[A-Z0-9-]+|MOB-[A-Z0-9-]+/i);
             if (matchCkt) serviceId = matchCkt[0].toUpperCase();
         }
 
-        if (serviceId) {
+        if (soldProductSysId && gr.isValidField('sold_product')) {
+            gr.sold_product = soldProductSysId;
+        } else if (serviceId && serviceId !== 'GENERAL-ACCT') {
             var spLookup = new GlideRecord('sn_install_base_sold_product');
             spLookup.addQuery('number', serviceId);
             if (accountSysId) spLookup.addQuery('account', accountSysId);
             spLookup.setLimit(1);
             spLookup.query();
-            if (spLookup.next()) {
-                if (gr.isValidField('sold_product')) {
-                    gr.sold_product = spLookup.getUniqueValue();
-                }
+            if (!spLookup.hasNext() && accountSysId) {
+                spLookup = new GlideRecord('sn_install_base_sold_product');
+                spLookup.addQuery('number', serviceId);
+                spLookup.setLimit(1);
+                spLookup.query();
             }
-            
+            if (spLookup.next() && gr.isValidField('sold_product')) {
+                gr.sold_product = spLookup.getUniqueValue();
+            }
+        }
+
+        if (serviceId && serviceId !== 'GENERAL-ACCT') {
             var ciGr = new GlideRecord('cmdb_ci_service');
             ciGr.addQuery('name', 'CONTAINS', serviceId);
             ciGr.setLimit(1);
@@ -137,6 +146,9 @@
 
         if (body.comments) {
             gr.comments = body.comments;
+        }
+        if (body.work_notes) {
+            gr.work_notes = body.work_notes;
         }
 
         var sys_id = gr.insert();

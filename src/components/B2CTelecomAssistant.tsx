@@ -1,6 +1,7 @@
 // src/components/B2CTelecomAssistant.tsx
 import React, { useState } from 'react';
 import { SERVICENOW_CONFIG } from '../config/servicenow.config';
+import { serviceNowRestService } from '../services/servicenowApi';
 
 export interface PortalCustomer {
   name: string;
@@ -21,7 +22,7 @@ export const B2CTelecomAssistant: React.FC<B2CTelecomAssistantProps> = ({ custom
   const activeCustomer: PortalCustomer = customer || {
     name: portal.customer || 'Customer',
     email: portal.email || 'customer@enterprise-telecom.com',
-    accountNumber: portal.accountNumber || 'ACC-9941',
+    accountNumber: (portal as any).accountNumber || portal.account || 'ACC-9941',
   };
 
   // Construct the ServiceNow Now Assist Web Client URL

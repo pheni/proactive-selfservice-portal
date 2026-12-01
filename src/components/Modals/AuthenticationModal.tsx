@@ -30,8 +30,8 @@ export const AuthenticationModal: React.FC<AuthenticationModalProps> = ({ onComp
       ? (sessionStorage.getItem('sn_email') || localStorage.getItem('sn_email') || '')
       : ''
   );
-  const [newPassword, setNewPassword] = useState('P@$$word@12345');
-  const [confirmPassword, setConfirmPassword] = useState('P@$$word@12345');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [resetError, setResetError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -108,8 +108,8 @@ export const AuthenticationModal: React.FC<AuthenticationModalProps> = ({ onComp
       setResetError('Passwords do not match!');
       return;
     }
-    if (newPassword === 'P@$$word@1234') {
-      setResetError('New password cannot be same as old password.');
+    if (!newPassword.trim()) {
+      setResetError('Please enter a new password.');
       return;
     }
     setResetError(null);
@@ -288,7 +288,7 @@ export const AuthenticationModal: React.FC<AuthenticationModalProps> = ({ onComp
                   {authenticating ? (
                     <>
                       <div className="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Verifying credentials in ServiceNow...</span>
+                      <span>Verifying enterprise credentials...</span>
                     </>
                   ) : (
                     <>

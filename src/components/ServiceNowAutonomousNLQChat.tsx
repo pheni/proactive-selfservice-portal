@@ -1,95 +1,47 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Sparkles, Send, X, RefreshCw, Layers, CheckCircle2, AlertCircle } from 'lucide-react';
+import {
+  Sparkles,
+  Send,
+  X,
+  RotateCcw,
+  CheckCircle2,
+  AlertCircle,
+  Smartphone,
+  Network,
+  FileText,
+  Package,
+  ThumbsUp,
+  ThumbsDown,
+  Clock,
+  ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  ShieldCheck,
+  Headphones,
+  Download,
+  ExternalLink,
+  Star,
+  Filter,
+  Copy,
+  Check,
+  ArrowDown
+} from 'lucide-react';
 import { SERVICENOW_CONFIG } from '../config/servicenow.config';
 import { serviceNowAuthService } from '../services/servicenowAuth';
 import { serviceNowRestService } from '../services/servicenowApi';
-import { ManagedServiceItem } from '../types/portalTypes';
+import { PageType, VirtualAssistantContext } from '../types/portalTypes';
 
-// Intelligent Service & Asset Identifier from Customer Description
-const resolveServiceFromText = (text: string, servicesList: ManagedServiceItem[]) => {
-  // 1. Direct Regex match for Circuit / Service ID in text (e.g. CKT-BLR-SD-01, DIA-10G-CHE-01, SIP-MUM-01, MOB-LINE-103)
-  const idMatch = text.match(/\b(CKT-[A-Z0-9-]+|DIA-[A-Z0-9-]+|SIP-[A-Z0-9-]+|MOB-[A-Z0-9-]+)\b/i);
-  if (idMatch) {
-    const matchedId = idMatch[1].toUpperCase();
-    const svc = servicesList.find((s) => 
-      s.id?.toUpperCase() === matchedId || 
-      s.circuitId?.toUpperCase() === matchedId || 
-      (s.name && s.name.toUpperCase().includes(matchedId))
-    );
-    if (svc) {
-      return {
-        serviceId: svc.id || svc.circuitId || matchedId,
-        serviceName: svc.name,
-        category: svc.category || 'Core WAN'
-      };
-    }
-    // Direct link to the matched circuit ID so it NEVER falls back to another unrelated service
-    const isMob = matchedId.startsWith('MOB-');
-    const isSip = matchedId.startsWith('SIP-');
-    const isDia = matchedId.startsWith('DIA-');
-    return {
-      serviceId: matchedId,
-      serviceName: `${matchedId} Managed Optical & IP Service`,
-      category: isMob ? 'Mobile Fleet & SIMs' : isSip ? 'Voice & SIP Trunks' : isDia ? 'Fiber Broadband' : 'Core WAN'
-    };
-  }
-
-  const textLower = text.toLowerCase();
-
-  // 2. Exact or partial service name matching
-  for (const svc of servicesList) {
-    if (svc.name && textLower.includes(svc.name.toLowerCase())) {
-      return {
-        serviceId: svc.id,
-        serviceName: svc.name,
-        category: svc.category || 'Core WAN'
-      };
-    }
-  }
-
-  // 3. Location & Keyword matching
-  if (textLower.includes('bangalore') || textLower.includes('blr')) {
-    const blrSvc = servicesList.find((s) => s.id.includes('BLR'));
-    if (blrSvc) return { serviceId: blrSvc.id, serviceName: blrSvc.name, category: blrSvc.category || 'Core WAN' };
-  }
-  if (textLower.includes('pune') || textLower.includes('pun')) {
-    const punSvc = servicesList.find((s) => s.id.includes('PUN'));
-    if (punSvc) return { serviceId: punSvc.id, serviceName: punSvc.name, category: punSvc.category || 'Core WAN' };
-  }
-  if (textLower.includes('chennai') || textLower.includes('che')) {
-    const cheSvc = servicesList.find((s) => s.id.includes('CHE'));
-    if (cheSvc) return { serviceId: cheSvc.id, serviceName: cheSvc.name, category: cheSvc.category || 'Fiber Broadband' };
-  }
-  if (textLower.includes('mumbai') || textLower.includes('mum')) {
-    const mumSvc = servicesList.find((s) => s.id.includes('MUM'));
-    if (mumSvc) return { serviceId: mumSvc.id, serviceName: mumSvc.name, category: mumSvc.category || 'Core WAN' };
-  }
-
-  // 4. Telecom Domain checks (strictly avoiding false positives like 'trunk' in SD-WAN)
-  const isMobile = /5g|sim|apn|cellular|roaming|mobile fleet/i.test(textLower);
-  const isSip = /\b(sip|sbc|pbx|voice call|inbound call|outbound call)\b/i.test(textLower) && !/sd-wan|mpls|optical/i.test(textLower);
-  const isFiber = /fiber|dia|dedicated internet|broadband/i.test(textLower);
-
-  if (isMobile) {
-    const mob = servicesList.find((s) => s.category?.toLowerCase().includes('mobile') || s.id.includes('MOB'));
-    if (mob) return { serviceId: mob.id, serviceName: mob.name, category: 'Mobile Fleet & SIMs' };
-  }
-  if (isSip) {
-    const sip = servicesList.find((s) => s.category?.toLowerCase().includes('voice') || s.id.includes('SIP'));
-    if (sip) return { serviceId: sip.id, serviceName: sip.name, category: 'Voice & SIP Trunks' };
-  }
-  if (isFiber) {
-    const fiber = servicesList.find((s) => s.category?.toLowerCase().includes('fiber') || s.id.includes('DIA'));
-    if (fiber) return { serviceId: fiber.id, serviceName: fiber.name, category: 'Fiber Broadband' };
-  }
-
-  // 5. Default fallback to Bangalore SD-WAN trunk
-  return {
-    serviceId: 'CKT-BLR-SD-01',
-    serviceName: 'Bangalore SD-WAN Edge Trunk 01',
-    category: 'Core WAN'
-  };
-};
+interface CandidateAsset {
+  id?: string;
+  number: string;
+  name: string;
+  category?: string;
+  phone?: string;
+  device?: string;
+  location?: string;
+  assignedUser?: string;
+  carrier?: string;
+}
 
 interface ChatMessage {
   id: string;
@@ -99,9 +51,29 @@ interface ChatMessage {
   executionEngine?: string;
   nowAssistStatus?: string;
   nowAssistMessage?: string;
+  sourceBadge?: string;
+  suggestedPrompts?: string[];
+  candidateAssets?: CandidateAsset[];
+  disambiguationActive?: boolean;
+  selectedAsset?: string;
+  focusedCaseNumber?: string;
+  caseActions?: string[];
+  records?: any[];
+  handoffTriggered?: boolean;
+  handoffDetails?: {
+    specialist_name?: string;
+    specialist_role?: string;
+    queue_name?: string;
+    queue_position?: number;
+    estimated_wait?: string;
+    summary?: string;
+  };
+  feedbackGiven?: 'up' | 'down';
   deflectionOffered?: boolean;
   deflectionResolved?: boolean;
   deflectionCaseCreated?: string;
+  isError?: boolean;
+  retryQuery?: string;
 }
 
 interface ServiceNowAutonomousNLQChatProps {
@@ -109,76 +81,372 @@ interface ServiceNowAutonomousNLQChatProps {
   onClose: () => void;
   customerName?: string;
   customerEmail?: string;
+  initialContext?: VirtualAssistantContext;
+  contextTriggerId?: number;
+  onNavigateToPage?: (page: PageType, param?: string) => void;
 }
 
-// Markdown bold, blockquote & line break formatter
-const renderFormattedText = (text: string, isUser: boolean) => {
-  const lines = text.split('\n');
-  return lines.map((line, lineIdx) => {
-    // Render blockquote callouts (> ℹ️ ...)
-    if (!isUser && line.trim().startsWith('>')) {
-      const cleanLine = line.trim().replace(/^>\s*/, '');
+const isSafeHttpUrl = (raw: string) => /^https?:\/\/[^\s"'<>]+$/i.test(raw.trim());
+
+const formatInlineTokens = (line: string, isUser: boolean) => {
+  const tokens = line.split(/(\*\*.*?\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)]+)/g);
+  return tokens.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
       return (
-        <div
-          key={lineIdx}
-          className="my-1.5 p-2 bg-amber-500/10 border-l-3 border-amber-500 rounded-r-md text-[11px] text-amber-900 leading-relaxed font-sans"
+        <strong
+          key={idx}
+          className={`font-semibold ${isUser ? 'text-white' : 'text-[#0F273B]'}`}
         >
-          {cleanLine.replace(/\*(.*?)\*/g, '$1')}
-        </div>
+          {part.slice(2, -2)}
+        </strong>
       );
     }
-
-    const parts = line.split(/(\*\*.*?\*\*)/g);
-    const formattedParts = parts.map((part, partIdx) => {
-      if (part.startsWith('**') && part.endsWith('**')) {
-        const inner = part.slice(2, -2);
-        return (
-          <strong
-            key={partIdx}
-            className={`font-semibold ${isUser ? 'text-white' : 'text-slate-900'}`}
-          >
-            {inner}
-          </strong>
-        );
-      }
-      return part;
-    });
-
-    return (
-      <React.Fragment key={lineIdx}>
-        {formattedParts}
-        {lineIdx < lines.length - 1 && <br />}
-      </React.Fragment>
-    );
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className={`font-mono text-[11px] px-1.5 py-0.5 rounded break-all ${
+            isUser
+              ? 'bg-white/15 text-white'
+              : 'bg-slate-100 text-[#0F273B] border border-slate-200'
+          }`}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    const mdLinkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    if (mdLinkMatch && isSafeHttpUrl(mdLinkMatch[2])) {
+      return (
+        <a
+          key={idx}
+          href={mdLinkMatch[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`underline font-medium break-all ${isUser ? 'text-sky-200 hover:text-white' : 'text-teal-700 hover:text-teal-900'}`}
+        >
+          {mdLinkMatch[1]}
+        </a>
+      );
+    }
+    if (isSafeHttpUrl(part)) {
+      return (
+        <a
+          key={idx}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`underline font-medium break-all ${isUser ? 'text-sky-200 hover:text-white' : 'text-teal-700 hover:text-teal-900'}`}
+        >
+          {part}
+        </a>
+      );
+    }
+    return part;
   });
+};
+
+const renderFormattedText = (text: string, isUser: boolean) => {
+  const lines = text.split('\n');
+  const elements: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+
+    // 1. Fenced code block (``` ... ```)
+    if (trimmed.startsWith('```')) {
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      elements.push(
+        <pre
+          key={`code-${i}`}
+          className="my-2 p-2.5 rounded-xl bg-slate-900 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-w-full"
+        >
+          <code>{codeLines.join('\n')}</code>
+        </pre>
+      );
+      i++;
+      continue;
+    }
+
+    // 2. Markdown table (| col | col | + | --- | --- |)
+    if (!isUser && trimmed.startsWith('|') && trimmed.endsWith('|') && i + 1 < lines.length && /^\|\s*[-:|\s]+\|$/.test(lines[i + 1].trim())) {
+      const parseCells = (rowStr: string) =>
+        rowStr.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+      const headers = parseCells(trimmed);
+      i += 2;
+      const bodyRows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
+        bodyRows.push(parseCells(lines[i]));
+        i++;
+      }
+      elements.push(
+        <div key={`tbl-${i}`} className="my-2 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <table className="w-full text-left text-[11.5px] border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
+                {headers.map((h, hIdx) => (
+                  <th key={hIdx} className="px-2.5 py-1.5 whitespace-nowrap">
+                    {formatInlineTokens(h, false)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {bodyRows.map((row, rIdx) => (
+                <tr key={rIdx} className="hover:bg-slate-50/70">
+                  {headers.map((_, cIdx) => (
+                    <td key={cIdx} className="px-2.5 py-1.5 text-slate-700 align-top">
+                      {formatInlineTokens(row[cIdx] || '', false)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    // 3. Markdown headings (#, ##, ###)
+    const headingMatch = !isUser ? trimmed.match(/^(#{1,3})\s+(.+)$/) : null;
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      elements.push(
+        <div
+          key={`hd-${i}`}
+          className={`mt-2 mb-1 font-bold text-[#032D42] ${level === 1 ? 'text-sm' : 'text-[13px]'}`}
+        >
+          {formatInlineTokens(headingMatch[2], false)}
+        </div>
+      );
+      i++;
+      continue;
+    }
+
+    // 4. Blockquote (> ...)
+    if (!isUser && trimmed.startsWith('>')) {
+      const cleanLine = trimmed.replace(/^>\s*/, '').replace(/\*(.*?)\*/g, '$1');
+      elements.push(
+        <div
+          key={`bq-${i}`}
+          className="my-2 px-3 py-2 bg-[#F0F4F8] border-l-3 border-[#295B82] rounded-r-lg text-[11.5px] text-[#1E3A52] leading-relaxed"
+        >
+          {formatInlineTokens(cleanLine, false)}
+        </div>
+      );
+      i++;
+      continue;
+    }
+
+    // 5. Bullet lists (- or •)
+    if (!isUser && /^[-•]\s+/.test(trimmed)) {
+      const itemText = trimmed.replace(/^[-•]\s+/, '');
+      elements.push(
+        <div key={`ul-${i}`} className="flex items-start gap-2 my-1 pl-0.5">
+          <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-[#4F52BD] shrink-0" />
+          <span className="flex-1 min-w-0">{formatInlineTokens(itemText, false)}</span>
+        </div>
+      );
+      i++;
+      continue;
+    }
+
+    // 6. Numbered lists (1. ...)
+    const orderedMatch = !isUser ? trimmed.match(/^(\d+\.)\s+(.+)$/) : null;
+    if (orderedMatch) {
+      elements.push(
+        <div key={`ol-${i}`} className="flex items-start gap-2 my-1 pl-0.5">
+          <span className="font-mono text-[11px] font-bold text-[#032D42] shrink-0 mt-0.5">{orderedMatch[1]}</span>
+          <span className="flex-1 min-w-0">{formatInlineTokens(orderedMatch[2], false)}</span>
+        </div>
+      );
+      i++;
+      continue;
+    }
+
+    if (trimmed === '') {
+      elements.push(<div key={`sp-${i}`} className="h-2" />);
+      i++;
+      continue;
+    }
+
+    elements.push(
+      <div key={`p-${i}`} className="leading-relaxed">
+        {formatInlineTokens(lines[i], isUser)}
+      </div>
+    );
+    i++;
+  }
+
+  return elements;
+};
+
+const getBadgeToneClass = (statusText: string, fullStatus?: string) => {
+  const combined = `${statusText} ${fullStatus || ''}`.toLowerCase();
+  if (/\b1\b|p1|critical|degraded|outage|down/i.test(combined)) {
+    return 'bg-rose-100 text-rose-800 border border-rose-200';
+  }
+  if (/\b2\b|p2|high|warning|elevated/i.test(combined)) {
+    return 'bg-amber-100 text-amber-800 border border-amber-200';
+  }
+  if (/\b3\b|p3|moderate|in progress|investigating|new/i.test(combined)) {
+    return 'bg-sky-100 text-sky-800 border border-sky-200';
+  }
+  if (/operational|active|resolved|closed|installed/i.test(combined)) {
+    return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+  }
+  return 'bg-slate-100 text-slate-700 border border-slate-200';
+};
+
+const CHAT_STORAGE_KEY = 'sn_now_assist_chat_session_v1';
+
+interface PersistedChatSession {
+  sessionId?: string;
+  interactionNumber?: string;
+  interactionSysId?: string;
+  sessionEnded?: boolean;
+  csatRating?: number;
+  csatSubmitted?: boolean;
+  messages?: ChatMessage[];
+}
+
+const loadPersistedChatSession = (): PersistedChatSession | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(CHAT_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as PersistedChatSession;
+  } catch {
+    return null;
+  }
 };
 
 export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatProps> = ({
   isOpen,
   onClose,
   customerName = '',
-  customerEmail = ''
+  customerEmail = '',
+  initialContext,
+  contextTriggerId = 0,
+  onNavigateToPage
 }) => {
-  const getInitialGreeting = (name: string): ChatMessage => ({
-    id: 'greeting',
-    sender: 'assistant',
-    text: `Welcome, ${name}. I am your **Tata Telecom Enterprise Assistant**.\n\nI can assist you with real-time status of your active circuits, network performance, open support cases, and SLA commitments across your enterprise infrastructure.\n\nHow may I help you today?`,
-    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  });
+  const displayFirstName = (customerName || 'there').split(' ')[0];
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [getInitialGreeting(customerName)]);
+  const getInitialGreeting = (name: string, ctx?: VirtualAssistantContext): ChatMessage => {
+    if (ctx?.caseNumber) {
+      return {
+        id: 'greeting-ctx',
+        sender: 'assistant',
+        text: `Hi ${name || 'there'}, I’m **Now Assist**. I’ve loaded the context for support case **${ctx.caseNumber}**${ctx.serviceName ? ` (**${ctx.serviceName}**)` : ''}.\n\nPulling the latest status and recommended actions for you now...`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+    }
+    if (ctx?.serviceName) {
+      return {
+        id: 'greeting-svc',
+        sender: 'assistant',
+        text: `Hi ${name || 'there'}, I’m **Now Assist**. I have **${ctx.serviceName}** loaded in context.\n\nTell me what you’d like to check or troubleshoot for this service, or pick an option below.`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+    }
+    return {
+      id: 'greeting',
+      sender: 'assistant',
+      text: `Hi ${name || 'there'}, I’m **Now Assist**, your virtual support agent.\n\nI can help troubleshoot mobile, fiber, voice, or WAN issues, inspect live circuit health, track orders, or create and update support cases.\n\nHow can I help you today?`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+  };
+
+  const persistedRef = useRef<PersistedChatSession | null>(loadPersistedChatSession());
+
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    persistedRef.current?.messages && persistedRef.current.messages.length > 0
+      ? persistedRef.current.messages
+      : [getInitialGreeting(displayFirstName)]
+  );
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [interactionNumber, setInteractionNumber] = useState<string>(() => persistedRef.current?.interactionNumber || '');
+  const [interactionSysId, setInteractionSysId] = useState<string>(() => persistedRef.current?.interactionSysId || '');
+  const [activeContext, setActiveContext] = useState<VirtualAssistantContext | undefined>(initialContext);
 
+  // Pagination & Filter state for interactive card lists
+  const [visibleCountByMsg, setVisibleCountByMsg] = useState<Record<string, number>>({});
+  const [recordFilterByMsg, setRecordFilterByMsg] = useState<Record<string, 'all' | 'p1'>>({});
+
+  // End-of-chat CSAT Survey state
+  const [sessionEnded, setSessionEnded] = useState<boolean>(() => Boolean(persistedRef.current?.sessionEnded));
+  const [csatRating, setCsatRating] = useState<number>(() => persistedRef.current?.csatRating || 0);
+  const [csatHover, setCsatHover] = useState<number>(0);
+  const [csatSubmitted, setCsatSubmitted] = useState<boolean>(() => Boolean(persistedRef.current?.csatSubmitted));
+
+  const [, setToggleRevision] = useState(0);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+
+  const sessionIdRef = useRef<string>(
+    persistedRef.current?.sessionId || `portal-chat-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`
+  );
+  const lastHandledTriggerRef = useRef<number>(0);
   const feedRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const onStorageSync = () => setToggleRevision((n) => n + 1);
+    window.addEventListener('storage', onStorageSync);
+    return () => window.removeEventListener('storage', onStorageSync);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const payload: PersistedChatSession = {
+        sessionId: sessionIdRef.current,
+        interactionNumber,
+        interactionSysId,
+        sessionEnded,
+        csatRating,
+        csatSubmitted,
+        messages: messages.slice(-40)
+      };
+      sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [messages, interactionNumber, interactionSysId, sessionEnded, csatRating, csatSubmitted]);
+
+  // Read feature toggles from Profile Preferences / localStorage
+  const isNowAssistMasterActive = typeof window !== 'undefined' ? localStorage.getItem('sn_feature_now_assist_enabled') !== 'false' : true;
+  const isDeflectionActive = typeof window !== 'undefined' ? localStorage.getItem('sn_feature_deflection_playbooks') !== 'false' : true;
+  const isDisambiguationActive = typeof window !== 'undefined' ? localStorage.getItem('sn_feature_asset_disambiguation') !== 'false' : true;
+  const isInteractionTrackingActive = typeof window !== 'undefined' ? localStorage.getItem('sn_feature_interaction_tracking') !== 'false' : true;
+  const isLiveAgentActive = typeof window !== 'undefined' ? localStorage.getItem('sn_feature_live_agent_handoff') !== 'false' : true;
+  const isInlineCardsActive = typeof window !== 'undefined' ? localStorage.getItem('sn_feature_inline_cards') !== 'false' : true;
+  const isResponseFeedbackActive = typeof window !== 'undefined' ? localStorage.getItem('sn_feature_response_feedback') !== 'false' : true;
+
+  const getEndpointAndAuth = () => {
+    const isHosted = typeof window !== 'undefined' && window.location.origin.includes('service-now.com');
+    const baseUrl = isHosted ? window.location.origin : SERVICENOW_CONFIG.instanceUrl;
+    const endpoint = `${baseUrl.replace(/\/$/, '')}/api/sn_itsm_gen_ai/b2c_telecom_selfcare/nlq-chat`;
+    const portalData = serviceNowRestService.getPortalData();
+    const userEmail = customerEmail || (typeof window !== 'undefined' ? (sessionStorage.getItem('sn_email') || localStorage.getItem('sn_email')) : null) || portalData.email || '';
+    const userName = (typeof window !== 'undefined' ? (sessionStorage.getItem('sn_username') || localStorage.getItem('sn_username')) : null) || customerName || '';
+    return { endpoint, portalData, userEmail, userName };
+  };
 
   useEffect(() => {
     if (feedRef.current) {
       feedRef.current.scrollTop = feedRef.current.scrollHeight;
     }
-  }, [messages, loading]);
+  }, [messages, loading, sessionEnded]);
 
-  // Handle escape key to close
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
@@ -189,33 +457,55 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  const handleSend = async (textToSend?: string) => {
-    const queryText = (textToSend || input).trim();
-    if (!queryText || loading) return;
+  const resetChatSession = (ctx?: VirtualAssistantContext) => {
+    const freshId = `portal-chat-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    sessionIdRef.current = freshId;
+    setInteractionNumber('');
+    setInteractionSysId('');
+    setSessionEnded(false);
+    setCsatRating(0);
+    setCsatHover(0);
+    setCsatSubmitted(false);
+    setVisibleCountByMsg({});
+    setRecordFilterByMsg({});
+    setActiveContext(ctx);
+    const greeting = getInitialGreeting(displayFirstName, ctx);
+    setMessages([greeting]);
+    return { freshId, greeting };
+  };
 
-    const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
-      sender: 'user',
-      text: queryText,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
+  const sendMessageInternal = async (
+    queryText: string,
+    options?: {
+      hideUserBubble?: boolean;
+      baseMessages?: ChatMessage[];
+      overrideSessionId?: string;
+      overrideInteractionSysId?: string;
+    }
+  ) => {
+    if (!queryText.trim() || !isNowAssistMasterActive) return;
 
-    setMessages((prev) => [...prev, userMsg]);
+    const currentHistory = options?.baseMessages || messages;
+    const activeSessionId = options?.overrideSessionId || sessionIdRef.current;
+    const activeInteractionId = options?.overrideInteractionSysId !== undefined ? options.overrideInteractionSysId : interactionSysId;
+
+    if (!options?.hideUserBubble) {
+      const userMsg: ChatMessage = {
+        id: `user-${Date.now()}`,
+        sender: 'user',
+        text: queryText,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setMessages((prev) => [...prev, userMsg]);
+    }
     setInput('');
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+    }
     setLoading(true);
 
     try {
-      const isServiceNowDomain = typeof window !== 'undefined' && window.location.origin.includes('service-now.com');
-      const baseUrl = isServiceNowDomain ? window.location.origin : SERVICENOW_CONFIG.instanceUrl;
-      const endpoint = `${baseUrl.replace(/\/$/, '')}/api/sn_itsm_gen_ai/b2c_telecom_selfcare/nlq-chat`;
-
-      const isDeflectionActive = typeof window !== 'undefined' 
-        ? localStorage.getItem('sn_feature_deflection_playbooks') !== 'false' 
-        : true;
-
-      const portalData = serviceNowRestService.getPortalData();
-      const userEmail = customerEmail || (typeof window !== 'undefined' ? (sessionStorage.getItem('sn_email') || localStorage.getItem('sn_email')) : null) || portalData.email || '';
-      const userName = (typeof window !== 'undefined' ? (sessionStorage.getItem('sn_username') || localStorage.getItem('sn_username')) : null) || customerName || '';
+      const { endpoint, portalData, userEmail, userName } = getEndpointAndAuth();
 
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -228,7 +518,15 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
           message: queryText,
           email: userEmail,
           user_name: userName,
-          enable_deflection: isDeflectionActive
+          session_id: activeSessionId,
+          interaction_id: activeInteractionId,
+          enable_now_assist: isNowAssistMasterActive,
+          enable_deflection: isDeflectionActive,
+          enable_asset_disambiguation: isDisambiguationActive,
+          enable_interaction_tracking: isInteractionTrackingActive,
+          enable_live_agent_handoff: isLiveAgentActive,
+          enable_inline_cards: isInlineCardsActive,
+          history: currentHistory.slice(-8).map((m) => ({ sender: m.sender, text: m.text }))
         })
       });
 
@@ -236,12 +534,24 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
       const resultData = res.result || res;
 
       if (resultData.success) {
-        // If a comment was logged to a case, synchronize immediately with the portal Case Details Page
+        if (resultData.interaction_number) {
+          setInteractionNumber(resultData.interaction_number);
+        }
+        if (resultData.interaction_sys_id) {
+          setInteractionSysId(resultData.interaction_sys_id);
+        }
+
+        if (resultData.tool_executed === 'createCase' || resultData.case_created) {
+          serviceNowRestService.fetchActiveCases(10, true).then(() => {
+            window.dispatchEvent(new CustomEvent('b2c_cases_updated'));
+          }).catch(() => {});
+        }
+
         if (resultData.tool_executed === 'addCaseComment' || resultData.comment_added) {
           const fallbackActiveCase = serviceNowRestService.getActiveCases()[0]?.caseNumber || '';
           const targetCase = resultData.case_number || (queryText.match(/CS\d+/i) || [fallbackActiveCase])[0].toUpperCase();
           const commentContent = resultData.comment_text || queryText.replace(/^(?:please\s+)?(?:can\s+you\s+)?(?:add|post|submit|log)\s+(?:a\s+)?(?:comment|note|update)(?:\s+that|\s+saying|\s+to|\s*:)?\s*/i, '').trim();
-          
+
           const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           const newAct = {
             id: 'act-' + Date.now(),
@@ -258,33 +568,79 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
           }));
         }
 
+        const isDeflectionResolved = Boolean(resultData.deflection_resolved || resultData.tool_executed === 'logDeflection');
+        const createdCaseNum = resultData.case_number || (resultData.case_created ? resultData.case_number : undefined);
+
+        if (isDeflectionResolved) {
+          setMessages((prev) =>
+            prev.map((m) => (m.deflectionOffered ? { ...m, deflectionResolved: true } : m))
+          );
+        }
+
+        if (resultData.case_created && createdCaseNum) {
+          setMessages((prev) =>
+            prev.map((m) => (m.deflectionOffered ? { ...m, deflectionCaseCreated: createdCaseNum } : m))
+          );
+        }
+
+        if (resultData.case_created || resultData.priority_updated || resultData.case_resolved || resultData.tool_executed === 'updateCasePriority' || resultData.tool_executed === 'resolveOrCloseCase') {
+          serviceNowRestService.fetchActiveCases(10, true).catch(() => {});
+          window.dispatchEvent(new CustomEvent('b2c_cases_updated', {
+            detail: {
+              caseNumber: resultData.case_number,
+              priority: resultData.updated_priority,
+              resolved: Boolean(resultData.case_resolved)
+            }
+          }));
+          if (resultData.case_number) {
+            window.dispatchEvent(new CustomEvent('b2c_case_activities_updated', {
+              detail: { caseNumber: resultData.case_number }
+            }));
+          }
+        }
+
         const assistantMsg: ChatMessage = {
           id: `asst-${Date.now()}`,
           sender: 'assistant',
-          text: resultData.ai_response || 'Your request has been processed.',
+          text: resultData.ai_response || 'I received your message. Would you like me to update an existing case, run diagnostics, or connect you with a live engineer?',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           executionEngine: resultData.execution_engine,
           nowAssistStatus: resultData.now_assist_status,
           nowAssistMessage: resultData.now_assist_message,
-          deflectionOffered: Boolean(resultData.deflection_offered)
+          sourceBadge: resultData.source_badge,
+          suggestedPrompts: Array.isArray(resultData.suggested_prompts) ? resultData.suggested_prompts : undefined,
+          candidateAssets: resultData.candidate_assets,
+          disambiguationActive: Boolean(resultData.disambiguation_active),
+          focusedCaseNumber: resultData.focused_case_number || undefined,
+          caseActions: Array.isArray(resultData.case_actions) ? resultData.case_actions : undefined,
+          records: resultData.records,
+          handoffTriggered: Boolean(resultData.handoff_triggered),
+          handoffDetails: resultData.handoff_details,
+          deflectionOffered: Boolean(resultData.deflection_offered),
+          deflectionResolved: isDeflectionResolved,
+          deflectionCaseCreated: createdCaseNum
         };
         setMessages((prev) => [...prev, assistantMsg]);
       } else {
         const errorMsg: ChatMessage = {
           id: `asst-err-${Date.now()}`,
           sender: 'assistant',
-          text: `⚠️ ${resultData.message || 'Unable to process your request at this moment.'}`,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          text: resultData.message || 'Unable to process your request at this moment.',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          isError: true,
+          retryQuery: queryText
         };
         setMessages((prev) => [...prev, errorMsg]);
       }
     } catch (err: any) {
-      console.error('[ServiceNowAutonomousNLQChat] Error:', err);
+      console.error('[NowAssistChat] Error:', err);
       const errorMsg: ChatMessage = {
         id: `asst-err-${Date.now()}`,
         sender: 'assistant',
         text: 'Unable to connect to the telecom service assistant. Please check your network connection.',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        isError: true,
+        retryQuery: queryText
       };
       setMessages((prev) => [...prev, errorMsg]);
     } finally {
@@ -292,246 +648,972 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
     }
   };
 
+  const handleCopyMessage = (msgId: string, text: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedMsgId(msgId);
+    setTimeout(() => setCopiedMsgId(null), 1800);
+  };
+
+  const handleScrollToLatest = () => {
+    if (feedRef.current) {
+      feedRef.current.scrollTo({ top: feedRef.current.scrollHeight, behavior: 'smooth' });
+      setShowJumpToLatest(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen || !contextTriggerId || contextTriggerId === lastHandledTriggerRef.current) return;
+    lastHandledTriggerRef.current = contextTriggerId;
+
+    if (initialContext && (initialContext.caseNumber || initialContext.serviceName)) {
+      const { freshId, greeting } = resetChatSession(initialContext);
+
+      if (initialContext.caseNumber && isNowAssistMasterActive) {
+        const autoQuery = `Check live status and details for support case ${initialContext.caseNumber}${initialContext.serviceName ? ` regarding ${initialContext.serviceName}` : ''}`;
+        sendMessageInternal(autoQuery, {
+          hideUserBubble: true,
+          baseMessages: [greeting],
+          overrideSessionId: freshId,
+          overrideInteractionSysId: ''
+        });
+      }
+    }
+  }, [isOpen, contextTriggerId, initialContext, isNowAssistMasterActive]);
+
+  const handleSend = (textToSend?: string) => {
+    const queryText = (textToSend || input).trim();
+    if (!queryText || loading || sessionEnded || !isNowAssistMasterActive) return;
+    sendMessageInternal(queryText);
+  };
+
+  const handleEndSession = async () => {
+    if (sessionEnded || loading) return;
+    setSessionEnded(true);
+    try {
+      const { endpoint, userEmail, userName } = getEndpointAndAuth();
+      await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          ...serviceNowAuthService.getAuthHeaders()
+        },
+        body: JSON.stringify({
+          action: 'end_session',
+          email: userEmail,
+          user_name: userName,
+          session_id: sessionIdRef.current,
+          interaction_id: interactionSysId,
+          enable_interaction_tracking: isInteractionTrackingActive
+        })
+      });
+    } catch {
+      // non-blocking UI close
+    }
+  };
+
+  const handleSubmitCsat = async (score: number) => {
+    setCsatRating(score);
+    setCsatSubmitted(true);
+    try {
+      const { endpoint, userEmail, userName } = getEndpointAndAuth();
+      await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          ...serviceNowAuthService.getAuthHeaders()
+        },
+        body: JSON.stringify({
+          action: 'submit_csat',
+          csat_score: score,
+          email: userEmail,
+          user_name: userName,
+          session_id: sessionIdRef.current,
+          interaction_id: interactionSysId,
+          enable_interaction_tracking: isInteractionTrackingActive
+        })
+      });
+    } catch {
+      // non-blocking CSAT record
+    }
+  };
+
+  const handleDownloadTranscript = () => {
+    const headerLines = [
+      `Now Assist Virtual Agent — Conversation Transcript`,
+      `Session ID: ${interactionNumber || sessionIdRef.current}`,
+      `Customer: ${customerName || 'Enterprise User'}`,
+      `Exported: ${new Date().toLocaleString()}`,
+      `------------------------------------------------------------`,
+      ''
+    ];
+    const bodyLines = messages.map((m) => {
+      const who = m.sender === 'user' ? (displayFirstName || 'Customer') : 'Now Assist';
+      return `[${m.timestamp}] ${who}:\n${m.text}\n`;
+    });
+    const content = [...headerLines, ...bodyLines].join('\n');
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `now-assist-transcript-${interactionNumber || 'session'}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleAssetSelect = (asset: CandidateAsset, msgId: string) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, selectedAsset: asset.number } : m))
+    );
+    const selectionPrompt = `The issue is occurring on ${asset.number} (${asset.phone ? asset.phone + ' - ' : ''}${asset.name}).`;
+    handleSend(selectionPrompt);
+  };
+
+  const handleRecordClick = (rec: any) => {
+    if (loading || sessionEnded || !isNowAssistMasterActive) return;
+    const num = rec.number || '';
+    if (!num) return;
+
+    if (rec.record_type === 'case' || /^CS\d+/i.test(num)) {
+      handleSend(`Show current status and details for case ${num}`);
+    } else if (rec.record_type === 'order' || /^ORD/i.test(num)) {
+      handleSend(`Check delivery status for order ${num}`);
+    } else {
+      handleSend(`Check health and diagnostics for ${num}`);
+    }
+  };
+
+  const handleFeedback = async (msgId: string, type: 'up' | 'down') => {
+    const targetMsg = messages.find((m) => m.id === msgId);
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, feedbackGiven: type } : m))
+    );
+    if (!isNowAssistMasterActive) return;
+    try {
+      const { endpoint, userEmail, userName } = getEndpointAndAuth();
+      await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          ...serviceNowAuthService.getAuthHeaders()
+        },
+        body: JSON.stringify({
+          action: 'submit_feedback',
+          feedback_type: type,
+          message_id: msgId,
+          message_excerpt: targetMsg?.text ? targetMsg.text.substring(0, 200) : '',
+          email: userEmail,
+          user_name: userName,
+          session_id: sessionIdRef.current,
+          interaction_id: interactionSysId,
+          enable_now_assist: isNowAssistMasterActive,
+          enable_interaction_tracking: isInteractionTrackingActive
+        })
+      });
+    } catch {
+      // non-blocking micro-feedback persistence
+    }
+  };
+
   const handleDeflectionResolved = (msgId: string) => {
     setMessages((prev) =>
       prev.map((m) => (m.id === msgId ? { ...m, deflectionResolved: true } : m))
     );
-    const currentAccount = serviceNowRestService.getPortalData().account || 'Enterprise Account';
-    const confirmMsg: ChatMessage = {
-      id: `asst-${Date.now()}`,
-      sender: 'assistant',
-      text: `✅ **Glad to hear that resolved your issue!**\n\nWe have logged this self-service resolution for **${currentAccount}** (Reference: \`DEF-${Date.now().toString().slice(-6)}\`). Your support case creation was successfully deflected.\n\nPlease let me know if you need any other assistance!`,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      executionEngine: 'now_assist_ai'
-    };
-    setMessages((prev) => [...prev, confirmMsg]);
+    handleSend('Yes, the diagnostic steps resolved my issue! Please log this self-service resolution.');
   };
 
-  const handleDeflectionOpenCase = async (msgId: string) => {
-    try {
-      // Find the associated user prompt to preserve the exact symptom & telemetry
-      const msgIdx = messages.findIndex((m) => m.id === msgId);
-      const userPrompt = msgIdx > 0 && messages[msgIdx - 1]?.sender === 'user' ? messages[msgIdx - 1].text : '';
-      const isCritical = /p1|critical|down|dropped|outage/i.test(userPrompt);
-
-      // Intelligent resolution against active enterprise services list
-      const portal = serviceNowRestService.getPortalData();
-      const allServices = portal.servicesList || [];
-      const resolved = resolveServiceFromText(userPrompt, allServices);
-
-      const assignedPriority = isCritical ? 'P1 - Critical' : 'P2 - High';
-      const cleanSubject = userPrompt 
-        ? userPrompt.split('\n')[0].substring(0, 95) 
-        : `${resolved.serviceName} Degradation [Now Assist Deflection Escalation]`;
-
-      const res = await serviceNowRestService.createSupportCase({
-        serviceId: resolved.serviceId,
-        serviceName: resolved.serviceName,
-        category: resolved.category,
-        priority: assignedPriority,
-        subject: cleanSubject,
-        description: userPrompt || 'Customer attempted self-service diagnostic playbooks. Diagnostic steps completed: Physical demarc verified, optical power checked, BGP refreshed. Issue persists. Escalated via Now Assist AI.',
-        contactName: customerName || portal.customer || 'Customer',
-        contactEmail: customerEmail || portal.email || 'support@enterprise-telecom.com',
-        contactPhone: portal.phone || '+91 20 6600 0000'
-      });
-      const caseNum = res.caseNumber;
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msgId ? { ...m, deflectionCaseCreated: caseNum } : m))
-      );
-      const escalatingMsg: ChatMessage = {
-        id: `asst-${Date.now()}`,
-        sender: 'assistant',
-        text: `🎫 **Support Case Created: ${caseNum}**\n\n• **Priority:** ${assignedPriority}\n• **Impacted Service:** ${resolved.serviceName} (${resolved.serviceId})\n• **Incident Reference:** ${res.incidentReference}\n• **Account:** ${portal.account || 'Enterprise Customer'}\n• **Assignment Group:** Tier 2 Network Operations Center (NOC)\n• **Target SLA:** ${res.slaTarget}\n\n> ℹ️ *Now Assist has automatically pre-populated your attempted diagnostic steps and telemetry into the case work notes so our engineering team will not ask you to repeat them. This case is immediately active in your Support Center.*`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        executionEngine: 'now_assist_ai'
-      };
-      setMessages((prev) => [...prev, escalatingMsg]);
-
-      // Broadcast update so Support Center & All Cases immediately show this new case
-      window.dispatchEvent(new CustomEvent('b2c_cases_updated'));
-    } catch (err) {
-      console.error('Failed to create case from deflection pill:', err);
-    }
+  const handleDeflectionOpenCase = (msgId: string) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, deflectionCaseCreated: 'pending' } : m))
+    );
+    handleSend('The troubleshooting steps did not resolve the issue. Please open a support case for this connection.');
   };
 
   if (!isOpen) return null;
 
-  const quickPrompts = [
-    'Summary of open cases',
-    'Critical outages & P1 cases',
-    'Active WAN & Fiber circuits',
-    'Enterprise SLA performance'
-  ];
+  // Dynamic context-aware quick prompts (uses latest backend suggestedPrompts when available)
+  const latestAsstWithPrompts = [...messages].reverse().find((m) => m.sender === 'assistant' && m.suggestedPrompts && m.suggestedPrompts.length > 0);
+  const quickPrompts = latestAsstWithPrompts?.suggestedPrompts
+    ? latestAsstWithPrompts.suggestedPrompts
+    : activeContext?.caseNumber
+    ? [
+        `Status of ${activeContext.caseNumber}`,
+        `Add an update to ${activeContext.caseNumber}`,
+        `Troubleshoot ${activeContext.serviceName || activeContext.caseNumber}`,
+        'Speak to a live agent'
+      ]
+    : activeContext?.serviceName
+    ? [
+        `Troubleshoot ${activeContext.serviceName}`,
+        'Summary of open cases',
+        'Active WAN & Fiber circuits',
+        'Speak to a live agent'
+      ]
+    : [
+        'Summary of open cases',
+        'Critical P1 outages',
+        'Active WAN & Fiber circuits',
+        'Speak to a live agent'
+      ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-      {/* Modal Dialog Box */}
-      <div className="w-full max-w-2xl h-[640px] max-h-[92vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-[#0B1926]/55 backdrop-blur-xs animate-in fade-in duration-150">
+      {/* Premium Virtual Agent Chat Window */}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="now-assist-dialog-title"
+        className="relative w-full sm:max-w-[620px] h-[100dvh] sm:h-[min(680px,90vh)] bg-[#F5F6F8] rounded-none sm:rounded-2xl shadow-[0_20px_60px_-15px_rgba(3,45,66,0.45)] border-0 sm:border sm:border-[#D4DCE6] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
+      >
         
-        {/* Top Header */}
-        <div className="bg-slate-900 px-5 py-4 flex items-center justify-between text-white shadow-md shrink-0 border-b border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-purple-500/15 border border-purple-400/30 rounded-xl">
-              <Sparkles className="h-5 w-5 text-purple-300" />
+        {/* Polaris Header */}
+        <div className="bg-[#032D42] px-3.5 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2 text-white shrink-0 border-b border-[#0D415A]">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="relative shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-[#4F52BD] via-[#6D4AFF] to-[#329393] flex items-center justify-center shadow-inner ring-2 ring-white/15">
+                <Sparkles className="h-4 w-4 text-white" />
+              </div>
+              <span
+                className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[#032D42] ${
+                  !isNowAssistMasterActive || sessionEnded ? 'bg-slate-400' : 'bg-[#62D84E]'
+                }`}
+                title={!isNowAssistMasterActive ? 'Disabled' : sessionEnded ? 'Session Ended' : 'Online'}
+              />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-bold text-sm tracking-wide text-white">Now Assist for Telecom</h3>
-                <span className="text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Operational
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap min-w-0">
+                <h3 id="now-assist-dialog-title" className="font-bold text-sm tracking-tight text-white whitespace-nowrap">Now Assist</h3>
+                <span className={`text-[10px] font-semibold border px-1.5 sm:px-2 py-0.5 rounded-full leading-none whitespace-nowrap shrink-0 ${
+                  isNowAssistMasterActive
+                    ? 'bg-[#62D84E]/15 text-[#7AE868] border-[#62D84E]/30'
+                    : 'bg-slate-400/20 text-slate-200 border-slate-300/30'
+                }`}>
+                  {isNowAssistMasterActive ? 'Virtual Agent' : 'Disabled'}
                 </span>
               </div>
-              <p className="text-xs text-slate-300 mt-0.5">
-                Enterprise Support & Infrastructure Assistant
+              <p
+                className="text-[11px] text-slate-300/95 truncate mt-0.5"
+                title={interactionNumber && isInteractionTrackingActive ? `ServiceNow Interaction Record: ${interactionNumber}` : undefined}
+              >
+                {!isNowAssistMasterActive
+                  ? 'Disabled in Profile Preferences'
+                  : sessionEnded
+                  ? 'Conversation ended'
+                  : interactionNumber && isInteractionTrackingActive
+                  ? `Session ${interactionNumber} · Connected`
+                  : 'Enterprise Telecom Assurance · Connected'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 shrink-0">
+            {messages.length > 1 && (
+              <button
+                type="button"
+                onClick={handleDownloadTranscript}
+                title="Download Conversation Transcript"
+                className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition cursor-pointer"
+              >
+                <Download className="h-4 w-4" />
+              </button>
+            )}
+            {!sessionEnded && messages.length > 1 && (
+              <button
+                type="button"
+                onClick={handleEndSession}
+                title="End Conversation & Rate"
+                className="px-2 py-1 text-[11px] font-semibold text-slate-200 hover:text-white bg-white/10 hover:bg-rose-500/80 rounded-lg transition cursor-pointer mx-0.5"
+              >
+                End Chat
+              </button>
+            )}
             <button
-              onClick={() => setMessages([getInitialGreeting(customerName)])}
-              title="Reset Conversation"
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition cursor-pointer"
+              type="button"
+              onClick={() => resetChatSession(undefined)}
+              title="Start New Conversation"
+              className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition cursor-pointer"
             >
-              <RefreshCw className="h-4 w-4" />
+              <RotateCcw className="h-4 w-4" />
             </button>
             <button
+              type="button"
               onClick={onClose}
-              title="Close (Esc)"
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition cursor-pointer"
+              title="Close Window (Esc)"
+              className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition cursor-pointer"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        {/* Message Thread */}
-        <div ref={feedRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/70">
+        {/* Active Ticket / Service Context Strip */}
+        {activeContext && (activeContext.caseNumber || activeContext.serviceName) && (
+          <div className="bg-[#EDF2F7] border-b border-[#D8E1EB] px-4 py-2 flex items-center justify-between gap-2 text-[11px] shrink-0">
+            <div className="flex items-center gap-2 min-w-0 text-[#032D42]">
+              <FileText className="w-3.5 h-3.5 text-[#4F52BD] shrink-0" />
+              <span className="font-semibold truncate">
+                {activeContext.caseNumber ? `Ticket ${activeContext.caseNumber}` : 'Service Context'}
+                {activeContext.serviceName ? ` · ${activeContext.serviceName}` : ''}
+              </span>
+            </div>
+            {activeContext.status && (
+              <span className="text-[10px] font-bold bg-white text-[#032D42] border border-[#CBD5E1] px-2 py-0.5 rounded-full shrink-0">
+                {activeContext.status}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Chat Stream Canvas */}
+        <div
+          ref={feedRef}
+          onScroll={() => {
+            if (!feedRef.current) return;
+            const { scrollTop, scrollHeight, clientHeight } = feedRef.current;
+            setShowJumpToLatest(scrollHeight - scrollTop - clientHeight > 120);
+          }}
+          className="relative flex-1 overflow-y-auto overflow-x-hidden px-3.5 sm:px-5 py-4 space-y-4 bg-[#F5F6F8]"
+        >
+          <div className="flex justify-center">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 bg-white border border-slate-200/80 px-3 py-0.5 rounded-full shadow-2xs">
+              Today
+            </span>
+          </div>
+
           {messages.map((msg) => {
             const isUser = msg.sender === 'user';
+
+            // Pagination & Filtering computation for msg.records
+            const activeFilter = recordFilterByMsg[msg.id] || 'all';
+            const allRecords = msg.records || [];
+            const isCaseList = allRecords.some((r) => r.record_type === 'case' || /^CS\d+/i.test(r.number || ''));
+            const isOrderList = allRecords.some((r) => r.record_type === 'order' || /^ORD/i.test(r.number || ''));
+            const hasP1Cases = isCaseList && allRecords.some((r) => /\b1\b|p1|critical/i.test(String(r.priority || r.status || '')));
+
+            const filteredRecords = activeFilter === 'p1'
+              ? allRecords.filter((r) => /\b1\b|p1|critical/i.test(String(r.priority || r.status || '')))
+              : allRecords;
+
+            const currentLimit = visibleCountByMsg[msg.id] || 5;
+            const visibleRecords = filteredRecords.slice(0, currentLimit);
+            const remainingCount = Math.max(0, filteredRecords.length - visibleRecords.length);
 
             return (
               <div
                 key={msg.id}
-                className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} max-w-[92%] sm:max-w-[85%] ${
-                  isUser ? 'ml-auto' : 'mr-auto'
-                }`}
+                className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} w-full`}
               >
-                {!isUser && (
-                  <div className="flex items-center gap-1.5 mb-1 px-1">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-full">
-                      <Sparkles className="w-2.5 h-2.5 text-purple-600" />
-                      Now Assist AI
+                <div className={`flex items-center gap-1.5 mb-1 px-1 ${isUser ? 'justify-end' : 'justify-start'}`}>
+                  {!isUser && (
+                    <span className="w-4 h-4 rounded-full bg-gradient-to-br from-[#4F52BD] to-[#7C3AED] flex items-center justify-center shrink-0">
+                      <Sparkles className="w-2.5 h-2.5 text-white" />
                     </span>
-                  </div>
-                )}
+                  )}
+                  <span className="text-[11px] font-semibold text-slate-700">
+                    {isUser ? (displayFirstName || 'You') : 'Now Assist'}
+                  </span>
+                  <span className="text-[11px] text-slate-600">· {msg.timestamp}</span>
+                </div>
 
                 <div
-                  className={`p-3.5 sm:p-4 rounded-2xl text-xs sm:text-sm leading-relaxed shadow-xs transition-all ${
+                  className={`max-w-[92%] sm:max-w-[85%] px-4 py-3 text-[13px] leading-relaxed transition-all break-words [overflow-wrap:anywhere] ${
                     isUser
-                      ? 'bg-purple-700 text-white rounded-br-xs font-medium'
-                      : 'bg-white border border-slate-200/90 text-slate-800 rounded-bl-xs'
+                      ? 'bg-[#032D42] text-white rounded-2xl rounded-tr-xs shadow-xs'
+                      : msg.isError
+                      ? 'bg-rose-50 border border-rose-200 text-rose-950 rounded-2xl rounded-tl-xs shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+                      : 'bg-white border border-[#E1E6ED] text-[#181C21] rounded-2xl rounded-tl-xs shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
                   }`}
                 >
+                  {msg.isError && (
+                    <div className="flex items-center gap-1.5 text-rose-700 font-bold text-xs mb-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Assistant Request Issue</span>
+                    </div>
+                  )}
                   {renderFormattedText(msg.text, isUser)}
+                  {msg.isError && msg.retryQuery && !loading && (
+                    <div className="mt-2.5 pt-2 border-t border-rose-200/80">
+                      <button
+                        type="button"
+                        onClick={() => sendMessageInternal(msg.retryQuery!, { hideUserBubble: true })}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[28px] rounded-lg bg-white border border-rose-300 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold transition cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Retry</span>
+                      </button>
+                    </div>
+                  )}
 
-                  {/* Deflection Action Pills */}
-                  {!isUser && msg.deflectionOffered && !msg.deflectionResolved && !msg.deflectionCaseCreated && (
-                    <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                  {/* Grounding Source Pill */}
+                  {!isUser && msg.sourceBadge && (
+                    <div className="mt-2 inline-flex items-center gap-1.5 text-[10px] font-medium text-[#4F52BD] bg-[#EEF2FF] border border-[#DCE3FC] px-2 py-0.5 rounded-full">
+                      <ShieldCheck className="w-3 h-3" />
+                      <span>Source: {msg.sourceBadge}</span>
+                    </div>
+                  )}
+
+                  {/* Virtual Agent Interactive Asset Picker Cards (with clean Top-5 Pagination) */}
+                  {!isUser && isInlineCardsActive && msg.candidateAssets && msg.candidateAssets.length > 0 && (() => {
+                    const assetLimit = visibleCountByMsg['asset-' + msg.id] || 5;
+                    const visibleAssets = msg.candidateAssets.slice(0, assetLimit);
+                    const remAssets = Math.max(0, msg.candidateAssets.length - visibleAssets.length);
+                    return (
+                    <div className="mt-3 pt-3 border-t border-slate-100 space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-[#032D42]">
+                        <div className="flex items-center gap-1.5">
+                          <Smartphone className="w-3.5 h-3.5 text-[#4F52BD]" />
+                          <span>Select a connection ({visibleAssets.length} of {msg.candidateAssets.length}):</span>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 gap-1.5">
+                        {visibleAssets.map((asset) => {
+                          const isSelected = msg.selectedAsset === asset.number;
+                          const isMobile = asset.category?.toLowerCase().includes('mobile');
+                          return (
+                            <button
+                              key={asset.number}
+                              type="button"
+                              disabled={Boolean(msg.selectedAsset) || sessionEnded}
+                              onClick={() => handleAssetSelect(asset, msg.id)}
+                              className={`w-full p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2.5 ${
+                                isSelected
+                                  ? 'bg-[#EEF2FF] border-[#4F52BD] ring-1 ring-[#4F52BD]'
+                                  : msg.selectedAsset || sessionEnded
+                                  ? 'bg-slate-50 border-slate-200 opacity-50 cursor-not-allowed'
+                                  : 'bg-white hover:bg-[#F8FAFC] border-[#D5DCE4] hover:border-[#4F52BD] cursor-pointer group shadow-2xs'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                  isSelected ? 'bg-[#4F52BD] text-white' : 'bg-[#F0F4F8] text-[#032D42] group-hover:bg-[#EEF2FF] group-hover:text-[#4F52BD]'
+                                }`}>
+                                  {isMobile ? <Smartphone className="w-4 h-4" /> : <Network className="w-4 h-4" />}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-mono font-bold text-xs text-[#032D42]">{asset.number}</span>
+                                    {asset.device && (
+                                      <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-medium leading-none">
+                                        {asset.device.split(' ')[0]}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs font-medium text-slate-800 truncate">{asset.name}</div>
+                                  <div className="text-[11px] text-slate-500 truncate">
+                                    {asset.phone ? `${asset.phone} · ` : ''}{asset.location}
+                                  </div>
+                                </div>
+                              </div>
+                              <ChevronRight className={`w-4 h-4 shrink-0 transition-transform ${
+                                isSelected ? 'text-[#4F52BD]' : 'text-slate-300 group-hover:text-[#4F52BD] group-hover:translate-x-0.5'
+                              }`} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {(remAssets > 0 || assetLimit > 5) && (
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          {remAssets > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setVisibleCountByMsg((prev) => ({ ...prev, ['asset-' + msg.id]: assetLimit + 5 }))}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F0F4F8] hover:bg-[#E2E8F0] text-[#032D42] text-[11px] font-semibold transition cursor-pointer"
+                            >
+                              <ChevronDown className="w-3.5 h-3.5" />
+                              <span>Show {Math.min(5, remAssets)} more ({remAssets} left)</span>
+                            </button>
+                          )}
+                          {assetLimit > 5 && (
+                            <button
+                              type="button"
+                              onClick={() => setVisibleCountByMsg((prev) => ({ ...prev, ['asset-' + msg.id]: 5 }))}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-medium transition cursor-pointer"
+                            >
+                              <ChevronUp className="w-3.5 h-3.5" />
+                              <span>Show less</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    );
+                  })()}
+
+                  {/* Live Agent Handoff Card */}
+                  {!isUser && msg.handoffTriggered && msg.handoffDetails && (
+                    <div className="mt-3 p-3 rounded-xl bg-[#F8FAFC] border border-[#D5DCE4] space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-full bg-[#032D42] text-white font-bold text-xs flex items-center justify-center shrink-0">
+                            <Headphones className="w-4 h-4 text-[#62D84E]" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs text-[#032D42] truncate">
+                              {msg.handoffDetails.specialist_name || 'Rajesh Sharma'}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 truncate">
+                              {msg.handoffDetails.specialist_role || 'Principal NOC Escalation Engineer'}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-bold bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] px-2 py-0.5 rounded-full shrink-0">
+                          Queue #{msg.handoffDetails.queue_position || 1}
+                        </span>
+                      </div>
+
+                      {msg.handoffDetails.summary && (
+                        <div className="p-2.5 rounded-lg bg-white border border-slate-200/80 text-[11.5px] text-slate-700 leading-relaxed">
+                          <div className="font-bold text-[10px] uppercase tracking-wider text-[#4F52BD] mb-1 flex items-center gap-1">
+                            <Sparkles className="w-3 h-3" />
+                            Now Assist Chat Summary
+                          </div>
+                          {msg.handoffDetails.summary}
+                        </div>
+                      )}
+
+                      <div className="text-[11px] text-slate-500 flex items-center justify-between">
+                        <span className="truncate">{msg.handoffDetails.queue_name || 'Tier-2 NOC Queue'}</span>
+                        <span className="flex items-center gap-1 shrink-0 font-medium text-slate-700">
+                          <Clock className="w-3 h-3 text-slate-400" />
+                          {msg.handoffDetails.estimated_wait || '< 2 mins'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Paginated & Filterable Interactive Record Cards */}
+                  {!isUser && isInlineCardsActive && allRecords.length > 0 && !msg.deflectionOffered && !msg.candidateAssets?.length && (
+                    <div className="mt-3 pt-2.5 border-t border-slate-100 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                        <span className="font-semibold text-[#032D42]">
+                          Showing {visibleRecords.length} of {filteredRecords.length}
+                          {activeFilter === 'p1' ? ` P1 Critical (${allRecords.length} total)` : ` records`}
+                        </span>
+
+                        {hasP1Cases && allRecords.length > 3 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRecordFilterByMsg((prev) => ({
+                                ...prev,
+                                [msg.id]: activeFilter === 'p1' ? 'all' : 'p1'
+                              }));
+                              setVisibleCountByMsg((prev) => ({ ...prev, [msg.id]: 5 }));
+                            }}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
+                              activeFilter === 'p1'
+                                ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                : 'bg-white text-slate-600 border-slate-200 hover:border-rose-300 hover:text-rose-700'
+                            }`}
+                          >
+                            <Filter className="w-2.5 h-2.5" />
+                            <span>{activeFilter === 'p1' ? 'Showing P1 Only ×' : 'Only P1 Critical'}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-1.5">
+                        {visibleRecords.map((rec, rIdx) => {
+                          const isCaseRec = rec.record_type === 'case' || /^CS\d+/i.test(rec.number || '');
+                          const isOrderRec = rec.record_type === 'order' || /^ORD/i.test(rec.number || '');
+                          const statusLabel = rec.priority || rec.status || rec.state || 'Active';
+
+                          return (
+                            <button
+                              key={rIdx}
+                              type="button"
+                              disabled={loading || sessionEnded}
+                              onClick={() => handleRecordClick(rec)}
+                              className="w-full p-2.5 rounded-xl bg-[#F8FAFC] hover:bg-white border border-[#D5DCE4] hover:border-[#4F52BD] text-left transition-all flex items-center justify-between gap-2.5 cursor-pointer group shadow-2xs disabled:opacity-60"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-8 h-8 rounded-lg bg-[#F0F4F8] text-[#032D42] group-hover:bg-[#EEF2FF] group-hover:text-[#4F52BD] flex items-center justify-center shrink-0">
+                                  {isCaseRec ? (
+                                    <FileText className="w-4 h-4" />
+                                  ) : isOrderRec ? (
+                                    <Package className="w-4 h-4" />
+                                  ) : (
+                                    <Network className="w-4 h-4" />
+                                  )}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-mono font-bold text-xs text-[#032D42]">{rec.number}</span>
+                                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold leading-none ${getBadgeToneClass(statusLabel, rec.status)}`}>
+                                      {statusLabel}
+                                    </span>
+                                    {rec.state && rec.priority && (
+                                      <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded leading-none">
+                                        {rec.state}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs text-slate-800 line-clamp-2 font-medium mt-0.5 leading-snug">
+                                    {rec.name || rec.description}
+                                  </div>
+                                  {rec.location && (
+                                    <div className="text-[11px] text-slate-600 truncate">{rec.location}</div>
+                                  )}
+                                </div>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#4F52BD] group-hover:translate-x-0.5 transition-transform shrink-0" />
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Pagination Controls & Deep-Link Action */}
+                      {(remainingCount > 0 || currentLimit > 5 || (onNavigateToPage && allRecords.length > 5)) && (
+                        <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {remainingCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setVisibleCountByMsg((prev) => ({ ...prev, [msg.id]: currentLimit + 5 }))}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F0F4F8] hover:bg-[#E2E8F0] text-[#032D42] text-[11px] font-semibold transition cursor-pointer"
+                              >
+                                <ChevronDown className="w-3.5 h-3.5" />
+                                <span>Show {Math.min(5, remainingCount)} more ({remainingCount} left)</span>
+                              </button>
+                            )}
+                            {currentLimit > 5 && (
+                              <button
+                                type="button"
+                                onClick={() => setVisibleCountByMsg((prev) => ({ ...prev, [msg.id]: 5 }))}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-medium transition cursor-pointer"
+                              >
+                                <ChevronUp className="w-3.5 h-3.5" />
+                                <span>Show less</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {onNavigateToPage && allRecords.length > 5 && (
+                            <button
+                              type="button"
+                              onClick={() => onNavigateToPage(isCaseList ? 'cases' : isOrderRecPage(isOrderList))}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#4F52BD] hover:text-[#3B3E9E] transition cursor-pointer"
+                            >
+                              <span>View all in {isCaseList ? 'Support Center' : isOrderList ? 'Orders' : 'Services Hub'}</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Case Continuation Action Pills */}
+                  {!isUser && msg.caseActions && msg.caseActions.length > 0 && !sessionEnded && (
+                    <div className="mt-3 pt-2.5 border-t border-slate-100 space-y-2">
+                      <div className="text-[11px] font-semibold text-[#032D42]">
+                        {msg.focusedCaseNumber ? `Actions for ${msg.focusedCaseNumber}:` : 'Recommended Next Actions:'}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {msg.caseActions.map((actLabel, aIdx) => (
+                          <button
+                            key={aIdx}
+                            type="button"
+                            disabled={loading}
+                            onClick={() => handleSend(actLabel)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F8FAFC] hover:bg-[#EEF2FF] border border-[#CBD5E1] hover:border-[#4F52BD] text-[#032D42] hover:text-[#4F52BD] text-[11.5px] font-semibold transition cursor-pointer shadow-2xs disabled:opacity-50"
+                          >
+                            <span>{actLabel}</span>
+                            <ChevronRight className="w-3 h-3 opacity-60" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Virtual Agent Action Prompt Pills */}
+                  {!isUser && msg.deflectionOffered && !msg.deflectionResolved && !msg.deflectionCaseCreated && !sessionEnded && (
+                    <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => handleDeflectionResolved(msg.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-semibold shadow-xs transition-all cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-[#ECFDF5] border border-[#10B981] text-[#047857] text-xs font-semibold transition cursor-pointer shadow-2xs"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Resolved my issue</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeflectionOpenCase(msg.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-800 text-xs font-semibold shadow-xs transition-all cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-[#FFF1F2] border border-[#E11D48]/60 text-[#BE123C] text-xs font-semibold transition cursor-pointer shadow-2xs"
                       >
-                        <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                        <AlertCircle className="w-3.5 h-3.5" />
                         <span>Still having issues — Open Case</span>
                       </button>
                     </div>
                   )}
 
-                  {/* Deflection Resolved Indicator */}
+                  {/* Deflection Resolved Banner */}
                   {!isUser && msg.deflectionResolved && (
-                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Deflection Logged — Self-Service Resolved</span>
+                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center gap-1.5 text-[11px] font-semibold text-[#047857]">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Resolved via Self-Service · Deflection Logged</span>
                     </div>
                   )}
 
-                  {/* Deflection Escalation Indicator */}
+                  {/* Case Escalated Banner */}
                   {!isUser && msg.deflectionCaseCreated && (
-                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center gap-1.5 text-[11px] font-semibold text-purple-700">
-                      <AlertCircle className="w-3.5 h-3.5 text-purple-600" />
-                      <span>Ticket Escalated: {msg.deflectionCaseCreated}</span>
+                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center gap-1.5 text-[11px] font-semibold text-[#4F52BD]">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Support Case Created: {msg.deflectionCaseCreated}</span>
+                    </div>
+                  )}
+
+                  {/* Micro-Feedback & Copy Bar */}
+                  {!isUser && (
+                    <div className="mt-2 pt-1.5 border-t border-slate-100/80 flex items-center justify-between text-slate-600 gap-2">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyMessage(msg.id, msg.text)}
+                          title="Copy response"
+                          aria-label="Copy response"
+                          className="inline-flex items-center gap-1 px-2 py-1 min-w-[28px] min-h-[28px] rounded-md hover:bg-slate-100 text-slate-600 hover:text-[#032D42] text-[11px] font-medium transition cursor-pointer"
+                        >
+                          {copiedMsgId === msg.id ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              <span className="text-emerald-700">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {isResponseFeedbackActive && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] text-slate-600">Helpful?</span>
+                          {msg.feedbackGiven ? (
+                            <span className="text-[11px] font-medium text-[#032D42] flex items-center gap-1 min-h-[28px]">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981]" />
+                              Feedback recorded
+                            </span>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleFeedback(msg.id, 'up')}
+                                title="Thumbs up"
+                                aria-label="Thumbs up"
+                                className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-md hover:bg-slate-100 hover:text-[#032D42] text-slate-600 transition cursor-pointer"
+                              >
+                                <ThumbsUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleFeedback(msg.id, 'down')}
+                                title="Thumbs down"
+                                aria-label="Thumbs down"
+                                className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-md hover:bg-rose-50 hover:text-rose-600 text-slate-600 transition cursor-pointer"
+                              >
+                                <ThumbsDown className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
-
-                <span className="text-[10px] text-slate-400 mt-1 px-1">{msg.timestamp}</span>
               </div>
             );
           })}
 
           {loading && (
-            <div className="flex items-center gap-2 p-3 bg-white border border-slate-200 rounded-2xl rounded-bl-xs w-fit shadow-xs">
-              <div className="w-2 h-2 rounded-full bg-purple-600 animate-bounce" />
-              <div className="w-2 h-2 rounded-full bg-purple-600 animate-bounce [animation-delay:0.2s]" />
-              <div className="w-2 h-2 rounded-full bg-purple-600 animate-bounce [animation-delay:0.4s]" />
-              <span className="text-xs text-slate-600 font-medium ml-1">
-                Retrieving enterprise details...
-              </span>
+            <div className="flex flex-col items-start">
+              <div className="flex items-center gap-1.5 mb-1 px-1">
+                <span className="w-4 h-4 rounded-full bg-gradient-to-br from-[#4F52BD] to-[#7C3AED] flex items-center justify-center">
+                  <Sparkles className="w-2.5 h-2.5 text-white animate-spin" />
+                </span>
+                <span className="text-[11px] font-semibold text-slate-600">Now Assist</span>
+              </div>
+              <div className="px-4 py-2.5 bg-white border border-[#E1E6ED] rounded-2xl rounded-tl-xs shadow-2xs flex items-center gap-2">
+                <div className="flex gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#4F52BD] animate-bounce" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#4F52BD] animate-bounce [animation-delay:0.15s]" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#4F52BD] animate-bounce [animation-delay:0.3s]" />
+                </div>
+                <span className="text-xs text-slate-500 font-medium">Now Assist is analyzing your request...</span>
+              </div>
+            </div>
+          )}
+
+          {/* Post-Chat CSAT Survey Card (Native Premium Chat Closure) */}
+          {sessionEnded && (
+            <div className="bg-white border border-[#D4DCE6] rounded-2xl p-4 shadow-xs text-center space-y-3 animate-in fade-in duration-200">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#032D42] bg-[#F0F4F8] px-3 py-1 rounded-full">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981]" />
+                <span>Session {interactionNumber ? `${interactionNumber} ` : ''}Closed</span>
+              </div>
+              <div className="space-y-1">
+                <h4 className="font-bold text-xs text-slate-900">
+                  {csatSubmitted ? 'Thank you for rating your experience!' : 'How satisfied were you with Now Assist today?'}
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  {csatSubmitted
+                    ? `Your ${csatRating}/5 rating helps us improve enterprise support.`
+                    : 'Tap a star below to share quick feedback.'}
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-1.5">
+                {[1, 2, 3, 4, 5].map((star) => {
+                  const active = (csatHover || csatRating) >= star;
+                  return (
+                    <button
+                      key={star}
+                      type="button"
+                      disabled={csatSubmitted}
+                      onMouseEnter={() => !csatSubmitted && setCsatHover(star)}
+                      onMouseLeave={() => !csatSubmitted && setCsatHover(0)}
+                      onClick={() => handleSubmitCsat(star)}
+                      className={`p-1.5 rounded-lg transition ${csatSubmitted ? 'cursor-default' : 'cursor-pointer hover:bg-amber-50'}`}
+                      title={`Rate ${star} out of 5`}
+                    >
+                      <Star className={`w-5 h-5 ${active ? 'text-amber-400 fill-amber-400' : 'text-slate-300'}`} />
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => resetChatSession(undefined)}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#032D42] hover:bg-[#0B4664] text-white text-xs font-semibold transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Start New Conversation</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
 
-        {/* Quick Suggestion Chips */}
-        <div className="px-4 py-2.5 bg-white border-t border-slate-100 flex items-center gap-2 overflow-x-auto shrink-0 scrollbar-none">
-          <span className="text-[11px] font-semibold text-slate-400 shrink-0 flex items-center gap-1">
-            <Layers className="h-3 w-3" /> Quick requests:
-          </span>
-          {quickPrompts.map((prompt, idx) => (
+        {/* Jump to Latest Scroll Pill */}
+        {showJumpToLatest && (
+          <div className="relative flex justify-center h-0 z-10">
             <button
-              key={idx}
               type="button"
-              disabled={loading}
-              onClick={() => handleSend(prompt)}
-              className="text-[11px] bg-slate-100 hover:bg-purple-50 hover:text-purple-700 hover:border-purple-200 border border-slate-200 text-slate-700 px-3 py-1 rounded-full whitespace-nowrap transition cursor-pointer disabled:opacity-50 font-medium"
+              onClick={handleScrollToLatest}
+              className="absolute -top-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#032D42] hover:bg-[#0B4664] text-white text-[11px] font-semibold shadow-lg border border-[#1E5370] transition cursor-pointer"
             >
-              {prompt}
+              <ArrowDown className="w-3.5 h-3.5" />
+              <span>Jump to latest</span>
             </button>
-          ))}
-        </div>
+          </div>
+        )}
 
-        {/* Input Form */}
-        <form onSubmit={(e) => { e.preventDefault(); handleSend(); }} className="p-3.5 bg-white border-t border-slate-200 flex items-center gap-2 shrink-0">
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Type your question or request (e.g., 'Summary of open cases' or 'Status of Mumbai circuits')..."
-            disabled={loading}
-            className="flex-1 px-4 py-2.5 bg-slate-100 hover:bg-slate-50 focus:bg-white border border-transparent focus:border-purple-500 rounded-xl text-xs sm:text-sm focus:outline-none transition placeholder:text-slate-400 text-slate-800"
-          />
-          <button
-            type="submit"
-            disabled={loading || !input.trim()}
-            className="p-2.5 bg-purple-700 hover:bg-purple-800 disabled:bg-slate-300 text-white rounded-xl shadow-xs transition cursor-pointer disabled:cursor-not-allowed"
-            aria-label="Send"
-          >
-            <Send className="w-4 h-4" />
-          </button>
+        {/* Context-Aware Suggested Prompts */}
+        {!sessionEnded && (
+          <div className="px-3.5 sm:px-4 py-2 bg-white border-t border-[#E6EBF1] flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar items-center gap-1.5 shrink-0">
+            {!isNowAssistMasterActive ? (
+              <div className="w-full flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px] text-amber-900">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span className="truncate font-medium">Now Assist is currently disabled in Profile Preferences.</span>
+                </div>
+                {onNavigateToPage && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToPage('profile')}
+                    className="font-bold text-[#032D42] hover:underline shrink-0 cursor-pointer"
+                  >
+                    Enable in Preferences
+                  </button>
+                )}
+              </div>
+            ) : (
+              quickPrompts.map((prompt, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  disabled={loading || !isNowAssistMasterActive}
+                  onClick={() => handleSend(prompt)}
+                  className="text-[11px] bg-[#F5F7FA] hover:bg-[#EEF2FF] hover:text-[#3B4DF0] hover:border-[#C7D2FE] border border-[#DCE3EC] text-[#1E293B] px-2.5 py-1.5 min-h-[28px] rounded-full whitespace-nowrap transition cursor-pointer disabled:opacity-50 font-medium shrink-0"
+                >
+                  {prompt}
+                </button>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* Composer Bar */}
+        <form
+          onSubmit={(e) => { e.preventDefault(); handleSend(); }}
+          className="px-3.5 sm:px-4 pt-2.5 pb-2 bg-white border-t border-[#E6EBF1] shrink-0"
+        >
+          <div className={`flex items-end gap-2 border rounded-xl px-3 py-1.5 transition ${
+            !isNowAssistMasterActive
+              ? 'bg-slate-100 border-slate-200 opacity-75'
+              : 'bg-[#F5F6F8] border-[#D4DCE6] focus-within:bg-white focus-within:border-[#0D9488] focus-within:ring-2 focus-within:ring-[#0D9488]/25'
+          }`}>
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              maxLength={2000}
+              aria-label="Message Now Assist"
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value);
+                e.target.style.height = 'auto';
+                e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSend();
+                }
+              }}
+              placeholder={
+                !isNowAssistMasterActive
+                  ? 'Now Assist is disabled in Preferences'
+                  : sessionEnded
+                  ? 'Conversation ended — Start New Conversation'
+                  : 'Ask Now Assist... (Shift+Enter)'
+              }
+              disabled={loading || sessionEnded || !isNowAssistMasterActive}
+              className="flex-1 min-w-0 bg-transparent py-1.5 text-[13px] leading-snug resize-none min-h-[30px] max-h-[120px] outline-none focus-visible:outline-none placeholder:text-slate-500 text-[#181C21] disabled:cursor-not-allowed"
+            />
+            <button
+              type="submit"
+              disabled={loading || sessionEnded || !isNowAssistMasterActive || !input.trim()}
+              className="p-2 min-w-[32px] min-h-[32px] inline-flex items-center justify-center bg-[#032D42] hover:bg-[#0B4664] disabled:bg-slate-300 text-white rounded-lg transition cursor-pointer disabled:cursor-not-allowed shrink-0"
+              aria-label="Send message"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-600 px-0.5">
+            <span className="truncate flex-1 text-center">
+              Now Assist AI can make mistakes. Verify critical network changes.
+            </span>
+            {input.length >= 1600 && (
+              <span className={`font-mono text-[10.5px] shrink-0 ${input.length >= 1950 ? 'text-rose-700 font-bold' : 'text-slate-600'}`}>
+                {input.length}/2000
+              </span>
+            )}
+          </div>
         </form>
 
       </div>
     </div>
   );
 };
+
+function isOrderRecPage(isOrderList: boolean): PageType {
+  return isOrderList ? 'orders' : 'services';
+}

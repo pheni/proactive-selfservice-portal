@@ -12,7 +12,7 @@ import { serviceNowRestService } from '../../services/servicenowApi';
 import { ManageLineModal } from '../Modals/ManageLineModal';
 import { 
   Search, 
-  Bot, 
+  Sparkles,
   RefreshCw, 
   Network, 
   Smartphone, 
@@ -64,8 +64,19 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
   // Site filter dropdown
   const [selectedSite, setSelectedSite] = useState<string>('ALL');
 
-  // View density toggle: Table View (default) vs Card View
+  // View density toggle: Table View (default on Desktop) vs Card View (auto on <1024px)
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsCompactViewport(window.innerWidth < 1024);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const effectiveViewMode = isCompactViewport ? 'cards' : viewMode;
 
   // Search filter
   const [search, setSearch] = useState('');
@@ -483,21 +494,21 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <PageHeader
           eyebrow="Enterprise Telecom Portfolio"
           title="Services Hub"
           description="High-assurance inventory of Core WAN circuits, dedicated optical access, enterprise voice trunks, and corporate mobile fleet."
         />
 
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto shrink-0">
           {onSyncCases && (
             <Button
               variant="outline"
               onClick={() => onSyncCases()}
               disabled={isSyncing}
-              className="flex items-center gap-1.5 text-xs py-2 px-3 border-slate-300 text-slate-700 hover:bg-slate-50 transition shadow-xs"
-              title="Synchronize live service records with ServiceNow"
+              className="flex items-center gap-1.5 text-xs py-2 px-3 border-slate-300 text-slate-700 hover:bg-slate-50 transition shadow-xs whitespace-nowrap"
+              title="Synchronize live service records"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin text-teal-600' : 'text-slate-500'}`} />
               <span>{isSyncing ? 'Syncing...' : 'Sync Live'}</span>
@@ -512,10 +523,10 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                 serviceName: portalData.service,
                 status: 'Monitoring'
               })}
-              className="flex items-center gap-2 text-xs py-2 px-3.5 border-teal-500/40 text-teal-800 bg-teal-50/70 hover:bg-teal-100/80 shadow-xs"
+              className="flex items-center gap-2 text-xs py-2 px-3.5 border-teal-500/40 text-teal-800 bg-teal-50/70 hover:bg-teal-100/80 shadow-xs whitespace-nowrap"
             >
-              <Bot className="h-4 w-4 text-teal-600" />
-              <span>Ask Digital Assistant</span>
+              <Sparkles className="h-4 w-4 text-teal-600" />
+              <span>Ask Now Assist</span>
             </Button>
           )}
         </div>
@@ -726,8 +737,8 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
             </div>
           )}
 
-          {/* View Mode Toggle: Table vs Cards for all domains including Mobile */}
-          <div className="flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+          {/* View Mode Toggle: Desktop only (<1024px uses adaptive card layout) */}
+          <div className="hidden lg:flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
             <button
               onClick={() => setViewMode('table')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
@@ -772,22 +783,20 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                 Reset Filters
               </Button>
             </Card>
-          ) : viewMode === 'table' ? (
+          ) : effectiveViewMode === 'table' ? (
             /* ── Table View: Core WAN ── */
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold text-[11px] uppercase tracking-wider">
-                      <th className="py-3 px-4">Asset ID</th>
-                      <th className="py-3 px-4">Service Name & Type</th>
-                      <th className="py-3 px-4">Location</th>
-                      <th className="py-3 px-3">Bandwidth</th>
-                      <th className="py-3 px-3">Availability</th>
-                      <th className="py-3 px-3">Telemetry</th>
-                      <th className="py-3 px-3">Status</th>
-                      <th className="py-3 px-3">Active Case</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
+                    <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold text-[11px] uppercase tracking-wider">
+                      <th className="py-2.5 px-2.5 whitespace-nowrap">Asset ID</th>
+                      <th className="py-2.5 px-2.5">Service & Bandwidth</th>
+                      <th className="py-2.5 px-2.5 whitespace-nowrap">Location</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">SLA & Health</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">Status</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">Case</th>
+                      <th className="py-2.5 px-2.5 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -800,15 +809,17 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                           className="hover:bg-slate-50/70 transition-colors group"
                         >
                           {/* Circuit ID */}
-                          <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
-                            <div className="flex items-center gap-1.5">
-                              <span className="bg-slate-100 text-slate-800 px-2 py-0.5 rounded border border-slate-200 text-[11px]">
+                          <td className="py-3 px-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">
+                            <div className="flex items-center gap-1">
+                              <span className="bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded border border-slate-200 text-[11px]">
                                 {service.circuitId || service.id}
                               </span>
                               <button
+                                type="button"
                                 onClick={(e) => handleCopyId(service.circuitId || service.id, e)}
                                 title="Copy Circuit ID"
-                                className="text-slate-400 hover:text-slate-600 transition p-0.5"
+                                aria-label={`Copy ${service.circuitId || service.id}`}
+                                className="text-slate-500 hover:text-slate-800 transition p-1 min-w-[24px] min-h-[24px] inline-flex items-center justify-center rounded cursor-pointer"
                               >
                                 {copiedId === (service.circuitId || service.id) ? (
                                   <Check className="h-3 w-3 text-emerald-600" />
@@ -818,76 +829,71 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                               </button>
                             </div>
                             {service.vlan && (
-                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                              <div className="text-[10px] text-slate-600 font-mono mt-0.5">
                                 {service.vlan}
                               </div>
                             )}
                           </td>
 
-                          {/* Service Name & Type */}
-                          <td className="py-3.5 px-4">
-                            <div className="font-bold text-slate-900">{service.name}</div>
-                            <div className="flex items-center gap-1.5 mt-1">
-                              <span className={`inline-flex items-center text-[10px] font-bold px-1.5 py-0.2 rounded border ${getCategoryBadgeClass(service.category)}`}>
+                          {/* Service Name, Bandwidth & Category */}
+                          <td className="py-3 px-2.5 min-w-[150px] max-w-[230px]">
+                            <div className="font-bold text-slate-900 leading-snug">{service.name}</div>
+                            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                              <span className={`inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded border ${getCategoryBadgeClass(service.category)}`}>
                                 {service.category || 'Core WAN'}
                               </span>
-                              {service.carrierTail && (
-                                <span className="text-[10px] text-slate-400 hidden sm:inline truncate max-w-[180px]">
-                                  · {service.carrierTail}
+                              {service.bandwidth && (
+                                <span className="font-mono text-[10px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                                  {service.bandwidth}
                                 </span>
                               )}
                             </div>
                           </td>
 
                           {/* Location */}
-                          <td className="py-3.5 px-4 whitespace-nowrap">
+                          <td className="py-3 px-2.5 max-w-[140px]">
                             <div className="flex items-center gap-1 text-slate-700 font-semibold">
-                              <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
-                              <span>{service.location}</span>
+                              <MapPin className="h-3 w-3 text-slate-500 shrink-0" />
+                              <span className="truncate" title={service.location}>{service.location}</span>
                             </div>
                             {service.siteCode && (
-                              <span className="text-[10px] text-teal-700 font-mono font-bold ml-4">
+                              <span className="text-[10px] text-teal-700 font-mono font-bold ml-4 block">
                                 {service.siteCode}
                               </span>
                             )}
                           </td>
 
-                          {/* Bandwidth */}
-                          <td className="py-3.5 px-3 font-mono font-bold text-slate-800 whitespace-nowrap">
-                            {service.bandwidth}
-                          </td>
-
-                          {/* Availability */}
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <span className={`font-mono font-bold ${
-                              parseFloat(service.availability) < 95 ? 'text-rose-600' :
-                              parseFloat(service.availability) < 99 ? 'text-amber-600' : 'text-emerald-700'
-                            }`}>
-                              {service.availability}
-                            </span>
-                            <div className="w-16 bg-slate-100 h-1.5 rounded-full overflow-hidden mt-1">
-                              <div 
-                                className={`h-full rounded-full ${
-                                  parseFloat(service.availability) < 95 ? 'bg-rose-500' :
-                                  parseFloat(service.availability) < 99 ? 'bg-amber-500' : 'bg-emerald-500'
-                                }`}
-                                style={{ width: `${Math.min(100, parseFloat(service.availability) || 99)}%` }}
-                              />
+                          {/* Combined SLA & Telemetry */}
+                          <td className="py-3 px-2 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <span className={`font-mono font-bold ${
+                                parseFloat(service.availability) < 95 ? 'text-rose-600' :
+                                parseFloat(service.availability) < 99 ? 'text-amber-600' : 'text-emerald-700'
+                              }`}>
+                                {service.availability}
+                              </span>
+                              <span className="text-[10.5px] font-mono text-slate-600">
+                                · {service.latency}
+                              </span>
                             </div>
-                          </td>
-
-                          {/* Telemetry (Latency / Loss) */}
-                          <td className="py-3.5 px-3 font-mono text-[11px] whitespace-nowrap">
-                            <div className={isDegraded ? 'text-amber-700 font-bold' : 'text-slate-600'}>
-                              {service.latency}
-                            </div>
-                            <div className={service.packetLoss !== '0.0%' ? 'text-rose-600 font-bold' : 'text-slate-400 text-[10px]'}>
-                              Loss: {service.packetLoss}
+                            <div className="flex items-center gap-2 mt-1">
+                              <div className="w-12 bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                                <div 
+                                  className={`h-full rounded-full ${
+                                    parseFloat(service.availability) < 95 ? 'bg-rose-500' :
+                                    parseFloat(service.availability) < 99 ? 'bg-amber-500' : 'bg-emerald-500'
+                                  }`}
+                                  style={{ width: `${Math.min(100, parseFloat(service.availability) || 99)}%` }}
+                                />
+                              </div>
+                              <span className={`font-mono text-[10px] ${service.packetLoss !== '0.0%' ? 'text-rose-600 font-bold' : 'text-slate-600'}`}>
+                                Loss {service.packetLoss}
+                              </span>
                             </div>
                           </td>
 
                           {/* Status */}
-                          <td className="py-3.5 px-3 whitespace-nowrap">
+                          <td className="py-3 px-2 whitespace-nowrap">
                             <Badge tone={
                               service.status === 'Critical' ? 'red' :
                               service.status === 'Degraded' ? 'amber' : 'green'
@@ -897,39 +903,42 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                           </td>
 
                           {/* Active Case */}
-                          <td className="py-3.5 px-3 whitespace-nowrap font-mono text-xs">
+                          <td className="py-3 px-2 whitespace-nowrap font-mono text-xs">
                             {service.activeCaseNumber ? (
                               <button
+                                type="button"
                                 onClick={() => {
                                   if (onSelectActiveCase) onSelectActiveCase(service.activeCaseNumber!);
                                   onNavigate('case-detail');
                                 }}
-                                className="font-bold text-teal-700 hover:text-teal-900 underline flex items-center gap-1"
+                                className="font-bold text-teal-700 hover:text-teal-900 underline inline-flex items-center gap-1 py-1 px-1 min-h-[24px] rounded cursor-pointer"
                                 title="Open active case details"
                               >
                                 <span>{service.activeCaseNumber}</span>
                                 <ArrowUpRight className="h-3 w-3" />
                               </button>
                             ) : (
-                              <span className="text-slate-400 text-[11px]">None (Healthy)</span>
+                              <span className="text-slate-600 text-[11px]">None</span>
                             )}
                           </td>
 
                           {/* Actions */}
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          <td className="py-3 px-2.5 text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1.5">
                               {onOpenVirtualAssistant && (
                                 <button
+                                  type="button"
                                   onClick={() => onOpenVirtualAssistant({
                                     caseNumber: service.activeCaseNumber || portalData.caseNumber,
                                     serviceName: service.name,
                                     status: service.status,
                                     category: service.category
                                   })}
-                                  title="Ask Assistant about this circuit"
-                                  className="p-1.5 rounded-lg border border-teal-200 text-teal-700 hover:bg-teal-50 transition"
+                                  title="Ask Now Assist about this circuit"
+                                  aria-label={`Ask Now Assist about ${service.name}`}
+                                  className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-lg border border-teal-500/40 bg-teal-50/70 text-teal-700 hover:bg-teal-100 transition cursor-pointer"
                                 >
-                                  <Bot className="h-3.5 w-3.5" />
+                                  <Sparkles className="h-3.5 w-3.5" />
                                 </button>
                               )}
 
@@ -1013,7 +1022,7 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                               })}
                               className="text-xs py-2 px-3 flex items-center gap-1.5 border-teal-500/40 text-teal-800 bg-teal-50/70 hover:bg-teal-100/80"
                             >
-                              <Bot className="h-3.5 w-3.5 text-teal-600" />
+                              <Sparkles className="h-3.5 w-3.5 text-teal-600" />
                               <span>Ask Assistant</span>
                             </Button>
                           )}
@@ -1168,7 +1177,7 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                 Reset Site Filter
               </Button>
             </Card>
-          ) : viewMode === 'table' ? (
+          ) : effectiveViewMode === 'table' ? (
             /* ── Table View: Fiber ── */
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
               <div className="overflow-x-auto">
@@ -1365,7 +1374,7 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                 Reset Filters
               </Button>
             </Card>
-          ) : viewMode === 'table' ? (
+          ) : effectiveViewMode === 'table' ? (
             /* ── Table View: Voice & SIP ── */
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
               <div className="overflow-x-auto">
@@ -1433,9 +1442,10 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                                   category: 'Voice'
                                 })}
                                 title="Run SIP trunk diagnostic"
-                                className="p-1.5 rounded-lg border border-teal-200 text-teal-700 hover:bg-teal-50 transition"
+                                aria-label={`Run diagnostic for ${trunk.name}`}
+                                className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-lg border border-teal-200 text-teal-700 hover:bg-teal-50 transition cursor-pointer"
                               >
-                                <Bot className="h-3.5 w-3.5" />
+                                <Sparkles className="h-3.5 w-3.5" />
                               </button>
                             )}
                             <Button 
@@ -1488,7 +1498,7 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                             })}
                             className="text-xs py-2 px-3 border-teal-500/40 text-teal-800 bg-teal-50/70 hover:bg-teal-100/80 flex items-center gap-1.5"
                           >
-                            <Bot className="h-3.5 w-3.5 text-teal-600" />
+                            <Sparkles className="h-3.5 w-3.5 text-teal-600" />
                             <span>Trunk Diagnostic</span>
                           </Button>
                         )}
@@ -1626,7 +1636,7 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                 Reset Mobile Filters
               </Button>
             </Card>
-          ) : viewMode === 'table' ? (
+          ) : effectiveViewMode === 'table' ? (
             /* ── Table View: Mobile Fleet ── */
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
               <div className="overflow-x-auto">

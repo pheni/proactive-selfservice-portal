@@ -18,8 +18,9 @@ export type PageType =
 export interface CreateCasePayload {
   serviceId: string;
   serviceName: string;
-  category: string;
-  priority: 'P1 - Critical' | 'P2 - High' | 'P3 - Moderate' | 'P4 - Minor';
+  soldProductSysId?: string;
+  category?: string;
+  priority?: 'P1 - Critical' | 'P2 - High' | 'P3 - Moderate' | 'P4 - Minor';
   subject: string;
   description: string;
   contactName: string;
@@ -28,6 +29,7 @@ export interface CreateCasePayload {
 }
 
 export interface ManagedServiceItem {
+  sysId?: string;
   id: string; // e.g. "DIA-100-LON"
   name: string; // "Dedicated Internet Access"
   category: "Router" | "SD-WAN" | "Cloud Connect" | "Voice" | string;
@@ -64,7 +66,26 @@ export interface CaseActivityItem {
   isUrgent?: boolean;
 }
 
+export interface CaseAttachmentItem {
+  sysId: string;
+  fileName: string;
+  contentType?: string;
+  sizeBytes?: number;
+  createdOn?: string;
+  downloadUrl: string;
+}
+
+export interface CaseSlaItem {
+  name: string;
+  stage?: string;
+  percentage?: number | null;
+  hasBreached?: boolean;
+  plannedEndTime?: string;
+  businessTimeLeft?: string;
+}
+
 export interface ActiveCaseItem {
+  sysId?: string;
   caseNumber: string;
   service: string;
   serviceId: string;
@@ -79,6 +100,8 @@ export interface ActiveCaseItem {
   queue: string;
   assignedTo?: string;
   contact?: string;
+  attachments?: CaseAttachmentItem[];
+  slaDetails?: CaseSlaItem | null;
 }
 
 export interface ClosedCaseItem {
@@ -100,6 +123,7 @@ export interface VirtualAssistantContext {
   serviceId?: string;
   status?: string;
   category?: string;
+  description?: string;
 }
 
 export interface OttoContext extends VirtualAssistantContext {

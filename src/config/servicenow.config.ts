@@ -33,6 +33,7 @@ export const SERVICENOW_CONFIG = {
   scriptedSitesPath: "/api/taair/b2b_auth_api/sites",
   scriptedSlaPath: "/api/taair/b2b_auth_api/sla",
   scriptedOutagesPath: "/api/taair/b2b_auth_api/outages",
+  scriptedNotificationsPath: "/api/taair/b2b_auth_api/notifications",
 
   // Scripted REST Confirm Restoration Endpoint Path (/api/taair/b2b_auth_api/confirm_restoration)
   scriptedConfirmRestorationPath: "/api/taair/b2b_auth_api/confirm_restoration",
@@ -40,11 +41,11 @@ export const SERVICENOW_CONFIG = {
   // Scripted REST Create Case Endpoint Path (/api/taair/b2b_auth_api/create_case)
   scriptedCreateCasePath: "/api/taair/b2b_auth_api/create_case",
 
-  // Default Username / User ID for Portal Login
-  defaultUsername: (import.meta.env.VITE_SERVICENOW_DEFAULT_USER as string) || "goutam.hazra",
+  // Default Username / User ID for Portal Login (set via VITE_SERVICENOW_DEFAULT_USER)
+  defaultUsername: (import.meta.env.VITE_SERVICENOW_DEFAULT_USER as string) || "",
 
-  // Default Password for Portal Login
-  defaultPassword: (import.meta.env.VITE_SERVICENOW_DEFAULT_PASSWORD as string) || "Welcome@12345",
+  // Default Password for Portal Login (set via VITE_SERVICENOW_DEFAULT_PASSWORD)
+  defaultPassword: (import.meta.env.VITE_SERVICENOW_DEFAULT_PASSWORD as string) || "",
 
   // ServiceNow Table API Endpoints
   tableApi: {

@@ -5,7 +5,7 @@ import { serviceNowRestService } from '../../services/servicenowApi';
 import { 
   Search, 
   PlusCircle, 
-  Bot, 
+  Sparkles, 
   ArrowUpRight, 
   CheckCircle2, 
   RefreshCw, 
@@ -147,8 +147,8 @@ export const ActiveCasesPage: React.FC<ActiveCasesPageProps> = ({
             })}
             className="flex items-center gap-2 text-xs py-2 px-3 border-teal-500/30 text-teal-800 bg-teal-50/50 hover:bg-teal-100/70"
           >
-            <Bot className="h-4 w-4 text-teal-600" />
-            <span>Ask Digital Assistant</span>
+            <Sparkles className="h-4 w-4 text-teal-600" />
+            <span>Ask Now Assist</span>
           </Button>
         </div>
       </div>
@@ -227,12 +227,12 @@ export const ActiveCasesPage: React.FC<ActiveCasesPageProps> = ({
       {/* Sub-Filters for Active Cases */}
       {tab === 'active' && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">Stage:</span>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">Stage:</span>
           {(['All', 'Investigating', 'Recovery', 'Monitoring', 'Action Required'] as const).map(f => (
             <button
               key={f}
               onClick={() => setActiveFilter(f)}
-              className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+              className={`px-3 py-1.5 min-h-[28px] rounded-full text-xs font-semibold transition cursor-pointer ${
                 activeFilter === f
                   ? 'bg-[#092E4C] text-white shadow-xs'
                   : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -257,9 +257,9 @@ export const ActiveCasesPage: React.FC<ActiveCasesPageProps> = ({
               </div>
               <div>
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-600 text-white shadow-xs">
-                  <Bot className="h-6 w-6" />
+                  <Sparkles className="h-6 w-6" />
                 </div>
-                <h3 className="mt-4 font-extrabold text-slate-900 text-base">Ask Digital Assistant</h3>
+                <h3 className="mt-4 font-extrabold text-slate-900 text-base">Ask Now Assist</h3>
                 <p className="mt-2 text-xs text-slate-600 leading-relaxed">
                   Instant AI line diagnostics, circuit telemetry analysis, and automated priority routing without hold times.
                 </p>
@@ -275,8 +275,8 @@ export const ActiveCasesPage: React.FC<ActiveCasesPageProps> = ({
                   });
                 }}
               >
-                <Bot className="h-4 w-4" />
-                <span>Launch Assistant</span>
+                <Sparkles className="h-4 w-4" />
+                <span>Launch Now Assist</span>
               </Button>
             </Card>
 
@@ -405,7 +405,7 @@ export const ActiveCasesPage: React.FC<ActiveCasesPageProps> = ({
           {tab === 'active' ? (
             /* ACTIVE CASES TABLE */
             <div className="grid w-full gap-3 text-left border-collapse">
-              <div className="grid grid-cols-1 sm:grid-cols-12 p-3 font-bold text-xs uppercase tracking-wider text-white bg-[#092E4C] rounded-xl hidden sm:grid mb-1">
+              <div className="hidden lg:grid lg:grid-cols-12 px-4 py-2.5 font-bold text-[11px] uppercase tracking-wider text-slate-600 bg-slate-50 border border-slate-200 rounded-xl mb-1">
                 <div className="col-span-2">Case</div>
                 <div className="col-span-2">Priority</div>
                 <div className="col-span-4">Service & Issue</div>
@@ -420,52 +420,55 @@ export const ActiveCasesPage: React.FC<ActiveCasesPageProps> = ({
                     if (onSelectActiveCase) onSelectActiveCase(ac.caseNumber);
                     onNavigate('case-detail');
                   }}
-                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:grid sm:grid-cols-12 items-start sm:items-center gap-3 text-xs text-slate-700 font-medium hover:border-teal-400 hover:bg-white hover:shadow-xs transition cursor-pointer group"
+                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col lg:grid lg:grid-cols-12 items-start lg:items-center gap-3 text-xs text-slate-700 font-medium hover:border-teal-400 hover:bg-white hover:shadow-xs transition cursor-pointer group"
                 >
                   {/* Case Number */}
-                  <div className="col-span-2 font-bold text-teal-700 font-mono flex items-center gap-1.5 group-hover:text-teal-800">
+                  <div className="lg:col-span-2 font-bold text-teal-700 font-mono flex items-center gap-1.5 group-hover:text-teal-800">
                     <span>{ac.caseNumber}</span>
                   </div>
 
                   {/* Priority */}
-                  <div className="col-span-2">
+                  <div className="lg:col-span-2">
                     {getPriorityBadge(ac.priority)}
                   </div>
 
                   {/* Service & Issue */}
-                  <div className="col-span-4">
-                    <b className="text-slate-900 block font-bold group-hover:text-teal-900 transition">{ac.service}</b>
-                    <span className="text-[11px] text-slate-500 line-clamp-1">{ac.description}</span>
+                  <div className="lg:col-span-4 min-w-0 w-full">
+                    <b className="text-slate-900 block font-bold group-hover:text-teal-900 transition truncate">{ac.service}</b>
+                    <span className="text-[11px] text-slate-600 line-clamp-1">{ac.description}</span>
                   </div>
 
                   {/* Status */}
-                  <div className="col-span-2">
+                  <div className="lg:col-span-2 min-w-0">
                     <Badge tone={ac.statusTone}>{ac.status}</Badge>
                   </div>
 
                   {/* Actions */}
-                  <div className="col-span-2 flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto" onClick={(e) => e.stopPropagation()}>
+                  <div className="lg:col-span-2 flex items-center justify-between lg:justify-end gap-1.5 w-full lg:w-auto pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-200/70" onClick={(e) => e.stopPropagation()}>
                     <Button
                       variant="outline"
                       onClick={() => onOpenVirtualAssistant({
                         caseNumber: ac.caseNumber,
                         serviceName: ac.service,
                         status: ac.status,
-                        category: ac.category
+                        category: ac.category,
+                        description: ac.description
                       })}
-                      className="flex items-center gap-1.5 text-[11px] py-1 px-2.5 bg-white border-teal-500/40 text-teal-700 hover:bg-teal-50 shrink-0"
+                      className="flex items-center gap-1.5 text-[11px] py-1.5 px-2.5 bg-white border-teal-500/40 text-teal-800 hover:bg-teal-50 shrink-0 whitespace-nowrap"
                     >
-                      <Bot className="h-3.5 w-3.5 text-teal-600" />
-                      <span>Ask Assistant</span>
+                      <Sparkles className="h-3.5 w-3.5 text-teal-600" />
+                      <span>Ask Now Assist</span>
                     </Button>
 
                     <button
+                      type="button"
                       onClick={() => {
                         if (onSelectActiveCase) onSelectActiveCase(ac.caseNumber);
                         onNavigate('case-detail');
                       }}
-                      className="p-1 text-slate-400 hover:text-teal-700 transition"
+                      className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-teal-700 hover:bg-teal-50 transition cursor-pointer"
                       title="View Details"
+                      aria-label={`View details for ${ac.caseNumber}`}
                     >
                       <ArrowUpRight className="h-4 w-4" />
                     </button>
@@ -533,17 +536,19 @@ export const ActiveCasesPage: React.FC<ActiveCasesPageProps> = ({
                       })}
                       className="flex items-center gap-1.5 text-[11px] py-1 px-2.5 bg-white border-teal-500/40 text-teal-700 hover:bg-teal-50 shrink-0"
                     >
-                      <Bot className="h-3.5 w-3.5 text-teal-600" />
+                      <Sparkles className="h-3.5 w-3.5 text-teal-600" />
                       <span>Audit</span>
                     </Button>
 
                     <button
+                      type="button"
                       onClick={() => {
                         if (onSelectClosedCase) onSelectClosedCase(cItem.caseNumber);
                         onNavigate('closed-case');
                       }}
-                      className="p-1 text-slate-400 hover:text-teal-700 transition"
+                      className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-teal-700 hover:bg-teal-50 transition cursor-pointer"
                       title="View Resolution Record"
+                      aria-label={`View resolution record for ${cItem.caseNumber}`}
                     >
                       <ArrowUpRight className="h-4 w-4" />
                     </button>

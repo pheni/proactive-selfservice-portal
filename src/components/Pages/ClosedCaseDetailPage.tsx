@@ -53,7 +53,7 @@ export const ClosedCaseDetailPage: React.FC<ClosedCaseDetailPageProps> = ({
               className="text-xs py-2 px-3 flex items-center gap-1.5 border-teal-500/40 text-teal-800 bg-teal-50/70 hover:bg-teal-100/80"
             >
               <Bot className="h-3.5 w-3.5 text-teal-600" />
-              <span>Ask Digital Assistant</span>
+              <span>Ask Now Assist</span>
             </Button>
             <Badge tone="green">Closed</Badge>
           </div>
@@ -102,7 +102,7 @@ export const ClosedCaseDetailPage: React.FC<ClosedCaseDetailPageProps> = ({
             className="flex items-center gap-2 text-xs"
           >
             <Bot className="h-4 w-4 text-white" />
-            <span>Digital Assistant Audit</span>
+            <span>Ask Now Assist</span>
           </Button>
         </div>
       </Card>

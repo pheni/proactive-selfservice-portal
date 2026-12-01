@@ -107,8 +107,9 @@ export const NavigationSidebar: React.FC<NavigationSidebarProps> = ({
       
       <div>
         {/* Brand Header: B2B SELFCARE */}
-        <div 
-          className="flex items-center gap-3 px-2 py-3 border-b border-white/10 mb-6 cursor-pointer group" 
+        <button
+          type="button"
+          className="w-full flex items-center gap-3 px-2 py-3 border-b border-white/10 mb-6 cursor-pointer group text-left rounded-t-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400" 
           onClick={() => onNavigate('dashboard')}
           title="B2B Selfcare Portal - Executive Home"
         >
@@ -131,7 +132,7 @@ export const NavigationSidebar: React.FC<NavigationSidebarProps> = ({
               <span className="text-[10px] font-semibold text-slate-300 tracking-wide">Enterprise Portal</span>
             </div>
           </div>
-        </div>
+        </button>
 
         {/* Clean Wayfinding Navigation Tree (No Redundant Action Buttons) */}
         <nav className="space-y-1.5">

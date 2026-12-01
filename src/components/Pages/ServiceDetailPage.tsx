@@ -71,7 +71,7 @@ export const ServiceDetailPage: React.FC<ServiceDetailPageProps> = ({ portalData
               </div>
             </div>
             <p className="mt-4 text-xs text-slate-500">
-              Live telemetry ingested directly from ServiceNow CMDB & network monitoring sensors.
+              Live telemetry ingested directly from core infrastructure & network monitoring sensors.
             </p>
           </Card>
         </div>

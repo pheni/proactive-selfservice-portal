@@ -29,18 +29,20 @@
             }
         }
 
-        // Query all active cases to dynamically match degraded circuits
+        // Query all active cases sorted by highest priority (P1 first) then newest
         var activeCasesByCkt = {};
         var activeCasesBySpId = {};
         var activeCaseGr = new GlideRecord('sn_customerservice_case');
         activeCaseGr.addActiveQuery();
         if (accountId) activeCaseGr.addQuery('account', accountId);
+        activeCaseGr.orderBy('priority');
+        activeCaseGr.orderByDesc('sys_created_on');
         activeCaseGr.query();
         while (activeCaseGr.next()) {
             var cNum = activeCaseGr.getValue('number');
             var pVal = activeCaseGr.getValue('priority') || '3';
             var spVal = activeCaseGr.isValidField('sold_product') ? activeCaseGr.getValue('sold_product') : '';
-            if (spVal) {
+            if (spVal && !activeCasesBySpId[spVal]) {
                 activeCasesBySpId[spVal] = { number: cNum, priority: pVal };
             }
 
@@ -48,13 +50,16 @@
             var assetTag = activeCaseGr.asset ? activeCaseGr.asset.getValue('asset_tag') : '';
             var descText = (activeCaseGr.getValue('short_description') || '') + ' ' + (activeCaseGr.getValue('description') || '');
 
-            if (ciTag) activeCasesByCkt[ciTag.toUpperCase()] = { number: cNum, priority: pVal };
-            if (assetTag) activeCasesByCkt[assetTag.toUpperCase()] = { number: cNum, priority: pVal };
+            if (ciTag && !activeCasesByCkt[ciTag.toUpperCase()]) activeCasesByCkt[ciTag.toUpperCase()] = { number: cNum, priority: pVal };
+            if (assetTag && !activeCasesByCkt[assetTag.toUpperCase()]) activeCasesByCkt[assetTag.toUpperCase()] = { number: cNum, priority: pVal };
 
             var cktMatches = descText.match(/CKT-[A-Z0-9-]+|DIA-[A-Z0-9-]+|SIP-[A-Z0-9-]+|MOB-[A-Z0-9-]+/ig);
             if (cktMatches) {
                 for (var m = 0; m < cktMatches.length; m++) {
-                    activeCasesByCkt[cktMatches[m].toUpperCase()] = { number: cNum, priority: pVal };
+                    var cKey = cktMatches[m].toUpperCase();
+                    if (!activeCasesByCkt[cKey]) {
+                        activeCasesByCkt[cKey] = { number: cNum, priority: pVal };
+                    }
                 }
             }
         }

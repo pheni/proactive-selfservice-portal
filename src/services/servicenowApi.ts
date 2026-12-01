@@ -13,6 +13,8 @@ import {
   ClosedCaseItem,
   ActiveCaseItem,
   CaseActivityItem,
+  CaseAttachmentItem,
+  CaseSlaItem,
   CustomerAccountDetails,
   CustomerSiteItem,
   CustomerOrderItem,
@@ -1236,9 +1238,26 @@ class ServiceNowRestService {
       }
     }
 
-    let serviceId = record.service_id || record.serviceId || (typeof record.cmdb_ci === 'string' ? record.cmdb_ci : (record.asset?.display_value));
+    const cleanDescText = (val: any): string => {
+      if (val === undefined || val === null) return '';
+      return String(val)
+        .replace(/[:\-\s]*\bundefined\b/gi, '')
+        .replace(/\bnull\b/gi, '')
+        .trim();
+    };
+    const safeShortDesc = cleanDescText(record.short_description);
+    const safeDesc = cleanDescText(record.description);
+
+    const rawCmdbCi = typeof record.cmdb_ci === 'object' ? record.cmdb_ci?.display_value : record.cmdb_ci;
+    const candidateServiceIds = [
+      record.service_id,
+      record.serviceId,
+      record.asset?.display_value,
+      rawCmdbCi
+    ].filter((v) => typeof v === 'string' && v.trim() && !/^[a-f0-9]{32}$/i.test(v.trim()));
+    let serviceId: string | undefined = candidateServiceIds[0] ? String(candidateServiceIds[0]).trim() : undefined;
     if (!serviceId) {
-      const match = (serviceName + ' ' + (record.short_description || '') + ' ' + (record.description || '')).match(/CKT-[A-Z0-9-]+|DIA-[A-Z0-9-]+|SIP-[A-Z0-9-]+|MOB-[A-Z0-9-]+/i);
+      const match = (serviceName + ' ' + safeShortDesc + ' ' + safeDesc).match(/CKT-[A-Z0-9-]+|DIA-[A-Z0-9-]+|SIP-[A-Z0-9-]+|MOB-[A-Z0-9-]+/i);
       if (match) serviceId = match[0].toUpperCase();
       else serviceId = 'SVC-' + (record.case_number || record.number || `00${idx + 1}`);
     }
@@ -1270,12 +1289,36 @@ class ServiceNowRestService {
 
     const caseNumber = record.case_number || record.number || record.caseNumber || (record.sys_id ? `CSM${record.sys_id.slice(0, 6).toUpperCase()}` : `CSM00${1245 + idx}`);
 
+    const instanceBase = SERVICENOW_CONFIG.instanceUrl.replace(/\/$/, '');
+    const mappedAttachments: CaseAttachmentItem[] | undefined = Array.isArray(record.attachments)
+      ? record.attachments.map((att: any) => ({
+          sysId: att.sys_id || att.sysId,
+          fileName: att.file_name || att.fileName || 'Attachment',
+          contentType: att.content_type || att.contentType,
+          sizeBytes: att.size_bytes != null ? Number(att.size_bytes) : undefined,
+          createdOn: att.sys_created_on || att.createdOn,
+          downloadUrl: `${instanceBase}/api/now/attachment/${att.sys_id || att.sysId}/file`
+        }))
+      : undefined;
+
+    const slaDetails: CaseSlaItem | null | undefined = record.sla_name || record.sla_stage || record.sla_planned_end_time
+      ? {
+          name: record.sla_name || 'Enterprise SLA',
+          stage: record.sla_stage,
+          percentage: record.sla_percentage != null ? Number(record.sla_percentage) : null,
+          hasBreached: Boolean(record.sla_breached),
+          plannedEndTime: record.sla_planned_end_time,
+          businessTimeLeft: record.sla_time_left
+        }
+      : undefined;
+
     return {
+      sysId: record.sys_id || undefined,
       caseNumber,
       service: serviceName,
       serviceId: typeof serviceId === 'string' ? serviceId : 'DIA-100-LON',
       category,
-      description: record.short_description || record.description || 'Assurance telemetry event detected',
+      description: safeShortDesc || safeDesc || 'Assurance telemetry event detected',
       status,
       statusTone,
       priority,
@@ -1284,7 +1327,9 @@ class ServiceNowRestService {
       incidentRef,
       queue,
       assignedTo,
-      contact
+      contact,
+      attachments: mappedAttachments,
+      slaDetails
     };
   }
 
@@ -1312,9 +1357,26 @@ class ServiceNowRestService {
       }
     }
 
-    let serviceId = record.service_id || record.serviceId || (typeof record.cmdb_ci === 'string' ? record.cmdb_ci : (record.asset?.display_value));
+    const cleanDescText = (val: any): string => {
+      if (val === undefined || val === null) return '';
+      return String(val)
+        .replace(/[:\-\s]*\bundefined\b/gi, '')
+        .replace(/\bnull\b/gi, '')
+        .trim();
+    };
+    const safeShortDesc = cleanDescText(record.short_description);
+    const safeDesc = cleanDescText(record.description);
+
+    const rawCmdbCi = typeof record.cmdb_ci === 'object' ? record.cmdb_ci?.display_value : record.cmdb_ci;
+    const candidateServiceIds = [
+      record.service_id,
+      record.serviceId,
+      record.asset?.display_value,
+      rawCmdbCi
+    ].filter((v) => typeof v === 'string' && v.trim() && !/^[a-f0-9]{32}$/i.test(v.trim()));
+    let serviceId: string | undefined = candidateServiceIds[0] ? String(candidateServiceIds[0]).trim() : undefined;
     if (!serviceId) {
-      const match = (serviceName + ' ' + (record.short_description || '') + ' ' + (record.description || '')).match(/CKT-[A-Z0-9-]+|DIA-[A-Z0-9-]+|SIP-[A-Z0-9-]+|MOB-[A-Z0-9-]+/i);
+      const match = (serviceName + ' ' + safeShortDesc + ' ' + safeDesc).match(/CKT-[A-Z0-9-]+|DIA-[A-Z0-9-]+|SIP-[A-Z0-9-]+|MOB-[A-Z0-9-]+/i);
       if (match) serviceId = match[0].toUpperCase();
       else serviceId = 'SVC-' + (record.case_number || record.number || `00${idx + 1}`);
     }
@@ -1426,7 +1488,10 @@ class ServiceNowRestService {
         const matching = caseList.find((c: any) => c.case_number === caseNumber) || caseList[0];
 
         if (matching && Array.isArray(matching.activities) && matching.activities.length > 0) {
-          const liveItems: CaseActivityItem[] = matching.activities.map((act: any) => {
+          const seenNormalized = new Set<string>();
+          const liveItems: CaseActivityItem[] = [];
+
+          for (const act of matching.activities) {
             let formattedTime = 'Recently';
             if (act.timestamp) {
               try {
@@ -1439,22 +1504,42 @@ class ServiceNowRestService {
               }
             }
 
-            return {
+            // Collapse exact duplicated "X\n\nX" text produced when short_description === description
+            let cleanText = String(act.text || '').trim();
+            const parts = cleanText.split(/\n{2,}/);
+            if (parts.length === 2 && parts[0].trim().toLowerCase() === parts[1].trim().toLowerCase()) {
+              cleanText = parts[0].trim();
+            }
+
+            // Skip redundant creation metadata comment if already captured on record
+            if (/^Contact:\s*.+\.\s*Service:\s*.+$/i.test(cleanText)) {
+              continue;
+            }
+
+            const normKey = cleanText.replace(/\s+/g, ' ').trim().toLowerCase();
+            if (!normKey || seenNormalized.has(normKey)) {
+              continue;
+            }
+            seenNormalized.add(normKey);
+
+            liveItems.push({
               id: act.id || ('act_' + Math.random().toString(36).substr(2, 9)),
               author: act.author || this.portalData.customer || 'Customer',
               role: act.role || 'Customer',
-              text: act.text || '',
+              text: cleanText,
               timestamp: formattedTime,
               isUrgent: Boolean(act.isUrgent)
-            };
-          });
+            });
+          }
 
-          // Deduplicate and save
-          const localItems = this.getCaseActivities(caseNumber, defaultItems);
+          // Merge only genuine local user-posted entries (never merge synthetic defaultActivities when live data exists)
+          const localItems = this.getCaseActivities(caseNumber, []);
           const merged: CaseActivityItem[] = [...liveItems];
           for (const loc of localItems) {
+            if (loc.id === 'act-reported' || loc.id === 'act-init') continue;
+            const locNorm = loc.text.replace(/\s+/g, ' ').trim().toLowerCase();
             const alreadyExists = merged.some(m =>
-              m.text.trim().toLowerCase() === loc.text.trim().toLowerCase() ||
+              m.text.replace(/\s+/g, ' ').trim().toLowerCase() === locNorm ||
               m.id === loc.id
             );
             if (!alreadyExists) {
@@ -1471,6 +1556,123 @@ class ServiceNowRestService {
     }
 
     return this.getCaseActivities(caseNumber, defaultItems);
+  }
+
+  public async uploadCaseAttachment(caseSysId: string, file: File): Promise<CaseAttachmentItem | null> {
+    if (!caseSysId || !file) return null;
+    const instanceBase = SERVICENOW_CONFIG.instanceUrl.replace(/\/$/, '');
+    const endpoint = `${instanceBase}/api/now/attachment/file?table_name=sn_customerservice_case&table_sys_id=${encodeURIComponent(caseSysId)}&file_name=${encodeURIComponent(file.name)}`;
+
+    try {
+      const tableHeaders = serviceNowAuthService.getTableAuthHeaders();
+      const headers: Record<string, string> = {
+        ...tableHeaders,
+        'Content-Type': file.type || 'application/octet-stream',
+        'Accept': 'application/json'
+      };
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: file
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const r = json.result || json;
+        if (r && r.sys_id) {
+          this.logCall('POST', '/api/now/attachment/file', res.status, `Uploaded attachment ${file.name} to case ${caseSysId}`);
+          return {
+            sysId: r.sys_id,
+            fileName: r.file_name || file.name,
+            contentType: r.content_type || file.type,
+            sizeBytes: r.size_bytes != null ? Number(r.size_bytes) : file.size,
+            createdOn: r.sys_created_on,
+            downloadUrl: `${instanceBase}/api/now/attachment/${r.sys_id}/file`
+          };
+        }
+      } else {
+        console.warn('[uploadCaseAttachment] Failed:', res.status, res.statusText);
+      }
+    } catch (err) {
+      console.warn('[uploadCaseAttachment] Error:', err);
+    }
+    return null;
+  }
+
+  public async fetchCaseDetailsFromServiceNow(
+    caseNumber: string,
+    sysId?: string
+  ): Promise<{ sysId?: string; attachments: CaseAttachmentItem[]; slaDetails: CaseSlaItem | null }> {
+    const instanceBase = SERVICENOW_CONFIG.instanceUrl.replace(/\/$/, '');
+    const tableHeaders = serviceNowAuthService.getTableAuthHeaders();
+    let resolvedSysId = sysId;
+
+    try {
+      if (!resolvedSysId && caseNumber) {
+        const lookupUrl = `${instanceBase}/api/now/table/sn_customerservice_case?sysparm_query=number=${encodeURIComponent(caseNumber)}&sysparm_fields=sys_id&sysparm_limit=1`;
+        const lookupRes = await fetch(lookupUrl, { method: 'GET', headers: tableHeaders });
+        if (lookupRes.ok) {
+          const lookupJson = await lookupRes.json();
+          if (Array.isArray(lookupJson.result) && lookupJson.result[0]?.sys_id) {
+            resolvedSysId = lookupJson.result[0].sys_id;
+          }
+        }
+      }
+
+      if (!resolvedSysId) {
+        return { sysId: undefined, attachments: [], slaDetails: null };
+      }
+
+      const [attRes, slaRes] = await Promise.all([
+        fetch(
+          `${instanceBase}/api/now/table/sys_attachment?sysparm_query=table_sys_id=${encodeURIComponent(resolvedSysId)}&sysparm_fields=sys_id,file_name,content_type,size_bytes,sys_created_on`,
+          { method: 'GET', headers: tableHeaders }
+        ),
+        fetch(
+          `${instanceBase}/api/now/table/task_sla?sysparm_query=task=${encodeURIComponent(resolvedSysId)}&sysparm_display_value=all&sysparm_fields=sla,stage,percentage,has_breached,planned_end_time,business_time_left&sysparm_limit=1`,
+          { method: 'GET', headers: tableHeaders }
+        )
+      ]);
+
+      let attachments: CaseAttachmentItem[] = [];
+      if (attRes.ok) {
+        const attJson = await attRes.json();
+        if (Array.isArray(attJson.result)) {
+          attachments = attJson.result.map((att: any) => ({
+            sysId: att.sys_id,
+            fileName: att.file_name || 'Attachment',
+            contentType: att.content_type,
+            sizeBytes: att.size_bytes != null ? Number(att.size_bytes) : undefined,
+            createdOn: att.sys_created_on,
+            downloadUrl: `${instanceBase}/api/now/attachment/${att.sys_id}/file`
+          }));
+        }
+      }
+
+      let slaDetails: CaseSlaItem | null = null;
+      if (slaRes.ok) {
+        const slaJson = await slaRes.json();
+        if (Array.isArray(slaJson.result) && slaJson.result.length > 0) {
+          const row = slaJson.result[0];
+          const valOf = (f: any) => (f && typeof f === 'object' ? (f.display_value || f.value || '') : (f || ''));
+          const rawPct = valOf(row.percentage);
+          const parsedPct = rawPct !== '' ? Number(rawPct) : null;
+          const breachedVal = String(valOf(row.has_breached)).toLowerCase();
+          slaDetails = {
+            name: valOf(row.sla) || 'Active SLA',
+            stage: valOf(row.stage) || undefined,
+            percentage: parsedPct !== null && !isNaN(parsedPct) ? parsedPct : null,
+            hasBreached: breachedVal === 'true' || breachedVal === '1',
+            plannedEndTime: valOf(row.planned_end_time) || undefined,
+            businessTimeLeft: valOf(row.business_time_left) || undefined
+          };
+        }
+      }
+
+      return { sysId: resolvedSysId, attachments, slaDetails };
+    } catch (err) {
+      console.warn('[fetchCaseDetailsFromServiceNow] Error:', err);
+      return { sysId: resolvedSysId, attachments: [], slaDetails: null };
+    }
   }
 
   public getClosedCases(): ClosedCaseItem[] {
@@ -1632,7 +1834,7 @@ class ServiceNowRestService {
         credentials: 'same-origin',
         body: JSON.stringify({
           message: `Please add a comment to case ${caseNumber}: ${isUrgent ? '[URGENT] ' : ''}${comment}`,
-          user_name: currentUser?.username || 'goutam.hazra',
+          user_name: currentUser?.user_name || 'goutam.hazra',
           email: currentUser?.email || 'goutam.hazra@tataglobal.com'
         })
       });
@@ -1922,8 +2124,10 @@ class ServiceNowRestService {
     return fallback;
   }
 
-  public async fetchOutages(): Promise<any[]> {
-    const endpoint = getServiceNowFullUrl(SERVICENOW_CONFIG.scriptedOutagesPath);
+  public async fetchOutages(userNameParam?: string): Promise<any[]> {
+    const userName = userNameParam || (typeof window !== 'undefined' ? (localStorage.getItem('sn_username') || sessionStorage.getItem('sn_username')) : null) || SERVICENOW_CONFIG.defaultUsername;
+    const base = getServiceNowFullUrl(SERVICENOW_CONFIG.scriptedOutagesPath);
+    const endpoint = userName ? `${base}?user_name=${encodeURIComponent(userName)}` : base;
     try {
       const res = await fetch(endpoint, { method: 'GET', headers: serviceNowAuthService.getAuthHeaders(), credentials: 'same-origin' });
       if (res.ok) {
@@ -1938,8 +2142,10 @@ class ServiceNowRestService {
     return [];
   }
 
-  public async fetchSla(): Promise<any | null> {
-    const endpoint = getServiceNowFullUrl(SERVICENOW_CONFIG.scriptedSlaPath);
+  public async fetchSla(userNameParam?: string): Promise<any | null> {
+    const userName = userNameParam || (typeof window !== 'undefined' ? (localStorage.getItem('sn_username') || sessionStorage.getItem('sn_username')) : null) || SERVICENOW_CONFIG.defaultUsername;
+    const base = getServiceNowFullUrl(SERVICENOW_CONFIG.scriptedSlaPath);
+    const endpoint = userName ? `${base}?user_name=${encodeURIComponent(userName)}` : base;
     try {
       const res = await fetch(endpoint, { method: 'GET', headers: serviceNowAuthService.getAuthHeaders(), credentials: 'same-origin' });
       if (res.ok) {
@@ -1950,6 +2156,24 @@ class ServiceNowRestService {
       }
     } catch (e) {
       console.warn('[fetchSla] Error:', e);
+    }
+    return null;
+  }
+
+  public async fetchNotifications(userNameParam?: string): Promise<any[] | null> {
+    const userName = userNameParam || (typeof window !== 'undefined' ? (localStorage.getItem('sn_username') || sessionStorage.getItem('sn_username')) : null) || SERVICENOW_CONFIG.defaultUsername;
+    const base = getServiceNowFullUrl(SERVICENOW_CONFIG.scriptedNotificationsPath);
+    const endpoint = userName ? `${base}?user_name=${encodeURIComponent(userName)}` : base;
+    try {
+      const res = await fetch(endpoint, { method: 'GET', headers: serviceNowAuthService.getAuthHeaders(), credentials: 'same-origin' });
+      if (res.ok) {
+        const json = await res.json();
+        const rawList = Array.isArray(json.result?.result) ? json.result.result : (Array.isArray(json.result) ? json.result : (Array.isArray(json) ? json : []));
+        this.logCall('GET', endpoint, res.status, `200 OK - Fetched ${rawList.length} Notifications from ServiceNow`, undefined, { count: rawList.length });
+        return rawList;
+      }
+    } catch (e) {
+      console.warn('[fetchNotifications] Error:', e);
     }
     return null;
   }
@@ -2250,6 +2474,7 @@ class ServiceNowRestService {
             );
 
             return {
+              sysId: ci.sys_id || undefined,
               id: num,
               circuitId: num,
               name,
@@ -2261,9 +2486,15 @@ class ServiceNowRestService {
               throughput,
               demarcation,
               status: isCriticalOrDegraded ? (rawStatus === 'Critical' ? 'Critical' : 'Degraded') : 'Operational',
-              availability: isCriticalOrDegraded ? '94.2%' : '99.98%',
-              latency: isCriticalOrDegraded ? 'Elevated (118ms)' : 'Normal (14ms)',
-              packetLoss: isCriticalOrDegraded ? '12.4%' : '0.0%',
+              availability: ci.telemetry?.availability_30d_pct != null
+                ? `${ci.telemetry.availability_30d_pct}%`
+                : (isCriticalOrDegraded ? '94.2%' : '99.98%'),
+              latency: ci.telemetry?.latency_ms != null
+                ? `${isCriticalOrDegraded ? 'Elevated' : 'Normal'} (${ci.telemetry.latency_ms}ms)`
+                : (isCriticalOrDegraded ? 'Elevated (48ms)' : 'Normal (14ms)'),
+              packetLoss: ci.telemetry?.packet_loss_pct != null
+                ? `${ci.telemetry.packet_loss_pct}%`
+                : (isCriticalOrDegraded ? '1.4%' : '0.0%'),
               lastAssessed: 'Just now',
               vlan: ci.vlan,
               ipSubnet: ci.ip_subnet,
@@ -2326,7 +2557,9 @@ class ServiceNowRestService {
     const newIncidentRef = `INC-${Math.floor(100000 + Math.random() * 900000)}`;
     const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-    const slaTarget = payload.priority.includes('P1') ? '15 Minutes' : payload.priority.includes('P2') ? '30 Minutes' : '2 Hours';
+    const slaTarget = payload.priority
+      ? (payload.priority.includes('P1') ? '15 Minutes' : payload.priority.includes('P2') ? '30 Minutes' : '2 Hours')
+      : 'Assigned via ServiceNow SLA';
     const endpoint = `${SERVICENOW_CONFIG.instanceUrl.replace(/\/$/, '')}${SERVICENOW_CONFIG.tableApi.case}`;
     const headers = serviceNowAuthService.getAuthHeaders();
 
@@ -2344,12 +2577,20 @@ class ServiceNowRestService {
     const requestBody: any = {
       short_description: payload.subject,
       description: payload.description,
-      priority: payload.priority.startsWith('P1') ? '1' : payload.priority.startsWith('P2') ? '2' : payload.priority.startsWith('P3') ? '3' : '4',
-      category: payload.category,
       contact_type: 'self-service',
       userName: userName || SERVICENOW_CONFIG.defaultUsername,
-      comments: `Contact: ${payload.contactName} (${payload.contactEmail}, ${payload.contactPhone}). Service: ${payload.serviceName} (${payload.serviceId})`
+      work_notes: `Portal Contact: ${payload.contactName} (${payload.contactEmail}, ${payload.contactPhone}). Selected Asset: ${payload.serviceName} (${payload.serviceId})`
     };
+
+    if (payload.priority) {
+      requestBody.priority = payload.priority.startsWith('P1') ? '1' : payload.priority.startsWith('P2') ? '2' : payload.priority.startsWith('P3') ? '3' : '4';
+    }
+    if (payload.category) {
+      requestBody.category = payload.category;
+    }
+    if (payload.soldProductSysId) {
+      requestBody.sold_product = payload.soldProductSysId;
+    }
 
     if (accountSysId) {
       requestBody.account = accountSysId;
@@ -2432,16 +2673,20 @@ class ServiceNowRestService {
     }
 
     // Prepend to active cases cache
+    const resolvedPrioCode = payload.priority
+      ? (payload.priority.startsWith('P1') ? 'P1' : payload.priority.startsWith('P2') ? 'P2' : payload.priority.startsWith('P3') ? 'P3' : 'P4')
+      : 'P3';
     const newActiveCase: ActiveCaseItem = {
+      sysId: createdSysId,
       caseNumber: confirmedCaseNumber,
       service: payload.serviceName,
       serviceId: payload.serviceId,
-      category: payload.category,
+      category: payload.category || 'Auto-Assigned by NOC',
       description: payload.subject,
       status: 'Investigating',
       statusTone: 'blue',
-      priority: payload.priority.startsWith('P1') ? 'P1' : payload.priority.startsWith('P2') ? 'P2' : payload.priority.startsWith('P3') ? 'P3' : 'P4',
-      priorityTone: payload.priority.startsWith('P1') ? 'red' : payload.priority.startsWith('P2') ? 'amber' : 'blue',
+      priority: resolvedPrioCode,
+      priorityTone: resolvedPrioCode === 'P1' ? 'red' : resolvedPrioCode === 'P2' ? 'amber' : 'blue',
       openedTime: 'Just now',
       incidentRef: newIncidentRef,
       queue: 'Service Assurance Support Queue',
@@ -2458,7 +2703,7 @@ class ServiceNowRestService {
     this.updates.unshift({
       title: `New Case Created: ${payload.subject}`,
       category: "Investigation",
-      text: `Customer logged new case ${confirmedCaseNumber} for service "${payload.serviceName}". Priority: ${payload.priority}.`,
+      text: `Customer logged new case ${confirmedCaseNumber} for service "${payload.serviceName}".`,
       time: timestamp
     });
 
