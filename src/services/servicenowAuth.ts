@@ -290,6 +290,8 @@ class ServiceNowAuthService {
       sessionStorage.removeItem('sn_first_name');
       sessionStorage.removeItem('sn_last_name');
       sessionStorage.removeItem('sn_user_sys_id');
+      sessionStorage.removeItem('sn_account_sys_id');
+      sessionStorage.removeItem('sn_account_name');
       localStorage.removeItem('sn_portal_authenticated');
       localStorage.removeItem('sn_auth_token');
       localStorage.removeItem('sn_username');
@@ -297,6 +299,14 @@ class ServiceNowAuthService {
       localStorage.removeItem('sn_first_name');
       localStorage.removeItem('sn_last_name');
       localStorage.removeItem('sn_user_sys_id');
+      localStorage.removeItem('sn_account_sys_id');
+      localStorage.removeItem('sn_account_name');
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith('sn_now_assist_chat_session_')) {
+          sessionStorage.removeItem(k);
+        }
+      }
     }
   }
 }

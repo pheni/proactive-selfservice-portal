@@ -153,7 +153,15 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ onNavigate }) => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 text-xs text-slate-500 self-end sm:self-auto shrink-0">
+                <div className="flex items-center gap-4 text-xs text-slate-500 self-end sm:self-auto shrink-0">
+                  {order.monthlyRecurringCost ? (
+                    <div className="text-right">
+                      <div className="text-[10px] text-slate-400 uppercase font-bold">Monthly Recurring</div>
+                      <div className="font-mono font-bold text-slate-900 mt-0.5">
+                        ${order.monthlyRecurringCost.toLocaleString('en-US')}/mo
+                      </div>
+                    </div>
+                  ) : null}
                   <div className="text-right">
                     <div className="text-[10px] text-slate-400 uppercase font-bold">Estimated Ready</div>
                     <div className="font-bold text-slate-900 flex items-center gap-1 mt-0.5">

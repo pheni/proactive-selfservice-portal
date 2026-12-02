@@ -244,7 +244,7 @@ export const ActiveCaseDetailPage: React.FC<ActiveCaseDetailPageProps> = ({
         const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         const localActItem: CaseActivityItem = {
           id: 'act_' + Date.now(),
-          author: portalData.customer || activeCase?.contact || 'Goutam Hazra',
+          author: portalData.customer || activeCase?.contact || 'Enterprise User',
           role: 'Customer',
           text: commentToPost,
           timestamp: `Today, ${nowTime}`,

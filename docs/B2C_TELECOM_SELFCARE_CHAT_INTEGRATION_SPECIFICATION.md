@@ -146,3 +146,14 @@ Context Profile MATCHED & LOCKED.
 3. **Step 3 (Portal UX Hookup):**
    * Connect the "Ask Assistant" buttons on the Overview Dashboard, Services Hub, and Case Details to launch / focus this assistant.
    * Test live in the portal.
+
+---
+
+## 6. Headless Agentic ReAct Production Integration (`v5.0` — December 2026)
+
+In production inside the React Self-Care Portal, interactive chat uses the dedicated **Headless Autonomous Agentic ReAct Endpoint** (`POST /api/sn_itsm_gen_ai/b2c_telecom_selfcare/nlq-chat`, `sys_ws_operation: 0675d24d2ba8d790c4d0f7d54391bf71`, local source [`servicenow_nlq_chat_operation.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/servicenow_nlq_chat_operation.js)) rendered via [`ServiceNowAutonomousNLQChat.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/ServiceNowAutonomousNLQChat.tsx):
+
+- **Multi-User Caller Isolation:** Resolves both `sys_user` (`company`, e.g., `anish.kutti`) and `customer_contact` (`account`, e.g., `goutam.hazra`), fails closed (`403`) if unlinked, and isolates browser chat history by active username (`sn_now_assist_chat_session_<username>`, purged on `logout()` in [`servicenowAuth.ts`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/services/servicenowAuth.ts)).
+- **Tool Suite (12 Live OOB Tools):** `getServices`, `listCases`, `getCaseDetails`, `searchKnowledge`, `getOrders` (includes `sn_ind_tmt_orm_order_line_item` + `sn_ind_tmt_orm_order_task` summaries), `getCustomerContext`, `createCase` (sets `sold_product` + `cmdb_ci`), `addCaseComment`, `resolveOrCloseCase`, `updateCasePriority`, `logDeflection`, `handoffToLiveAgent`.
+- **UI Event Sync & Deterministic Case Comments:** Portal Case Detail comments post directly to `POST /api/taair/b2b_auth_api/create_case` (`action: 'add_comment'`) without LLM overhead, while chat mutations trigger `fetchActiveCases(10, true)` + `fetchServices()` + `b2c_cases_updated` / `b2c_case_activities_updated`.
+- **Verified E2E Coverage:** `21/21` automated live scenarios passed across greeting/interaction creation (`IMS0061687`), multi-user inventory/cases/orders (`goutam.hazra` & `anish.kutti`), fail-closed `403`, disambiguation (`asset_picker` ON/OFF), deflection gate & `logDeflection` (`DEF-834487`), `case_actions` continuation (`CS0001281`), `createCase` -> `addCaseComment` -> `updateCasePriority` -> `resolveOrCloseCase` (`CS0001293`), live handoff toggle ON/OFF, master toggle `403`, `<script>` XSS sanitization, micro-feedback, CSAT, and `end_session`.

@@ -1,40 +1,62 @@
 (function processServices(request, response) {
     try {
-        var userName = (request.queryParams && request.queryParams.user_name) ? String(request.queryParams.user_name) : (gs.getUserName() !== 'guest' ? gs.getUserName() : '');
+        var userName = (request.queryParams && request.queryParams.user_name) ? String(request.queryParams.user_name).trim() : (gs.getUserName() !== 'guest' ? gs.getUserName() : '');
+        var emailParam = (request.queryParams && request.queryParams.email) ? String(request.queryParams.email).trim() : '';
         var accountId = '';
+        var accountName = '';
+        var userSysId = '';
 
-        if (userName) {
+        // 1. Canonical multi-user lookup (supports customer_contact AND sys_user e.g. goutam.hazra & anish.kutti)
+        if (userName || emailParam) {
             var userGr = new GlideRecord('sys_user');
-            userGr.addQuery('user_name', userName);
+            if (userName) {
+                userGr.addQuery('user_name', userName);
+                userGr.addOrCondition('email', userName);
+            } else {
+                userGr.addQuery('email', emailParam);
+            }
+            userGr.addQuery('active', true);
             userGr.setLimit(1);
             userGr.query();
             if (userGr.next()) {
-                if (userGr.company) accountId = userGr.getValue('company');
-                else {
-                    var cGr = new GlideRecord('customer_contact');
-                    if (cGr.get(userGr.getUniqueValue()) && cGr.account) {
+                userSysId = userGr.getUniqueValue();
+                if (userGr.company) {
+                    accountId = userGr.getValue('company');
+                    accountName = userGr.company.getDisplayValue() || '';
+                }
+            }
+            if (!accountId) {
+                var cGr = new GlideRecord('customer_contact');
+                if (userSysId && cGr.get(userSysId) && cGr.account) {
+                    accountId = cGr.getValue('account');
+                    accountName = cGr.account.getDisplayValue() || '';
+                } else {
+                    cGr.initialize();
+                    if (userName) cGr.addQuery('user_name', userName);
+                    if (emailParam) cGr.addQuery('email', emailParam);
+                    cGr.addQuery('active', true);
+                    cGr.setLimit(1);
+                    cGr.query();
+                    if (cGr.next() && cGr.account) {
                         accountId = cGr.getValue('account');
+                        accountName = cGr.account.getDisplayValue() || '';
                     }
                 }
             }
         }
 
+        // Fail closed: no hardcoded fallback to Tata B2B when user is unlinked
         if (!accountId) {
-            var accGr = new GlideRecord('customer_account');
-            accGr.addQuery('name', 'Tata B2B Enterprise Services');
-            accGr.setLimit(1);
-            accGr.query();
-            if (accGr.next()) {
-                accountId = accGr.getUniqueValue();
-            }
+            response.setBody({ result: [], sites: [], total_count: 0, tsm_module: true, _source: 'tsm_database' });
+            return;
         }
 
-        // Query all active cases sorted by highest priority (P1 first) then newest
+        // Query active cases for this account sorted P1-first then newest
         var activeCasesByCkt = {};
         var activeCasesBySpId = {};
         var activeCaseGr = new GlideRecord('sn_customerservice_case');
         activeCaseGr.addActiveQuery();
-        if (accountId) activeCaseGr.addQuery('account', accountId);
+        activeCaseGr.addQuery('account', accountId);
         activeCaseGr.orderBy('priority');
         activeCaseGr.orderByDesc('sys_created_on');
         activeCaseGr.query();
@@ -53,7 +75,7 @@
             if (ciTag && !activeCasesByCkt[ciTag.toUpperCase()]) activeCasesByCkt[ciTag.toUpperCase()] = { number: cNum, priority: pVal };
             if (assetTag && !activeCasesByCkt[assetTag.toUpperCase()]) activeCasesByCkt[assetTag.toUpperCase()] = { number: cNum, priority: pVal };
 
-            var cktMatches = descText.match(/CKT-[A-Z0-9-]+|DIA-[A-Z0-9-]+|SIP-[A-Z0-9-]+|MOB-[A-Z0-9-]+/ig);
+            var cktMatches = descText.match(/\b[A-Z]{2,5}-[A-Z0-9-]+\b/ig);
             if (cktMatches) {
                 for (var m = 0; m < cktMatches.length; m++) {
                     var cKey = cktMatches[m].toUpperCase();
@@ -65,76 +87,95 @@
         }
 
         var services = [];
+        var sitesMap = {};
         var siteParam = (request.queryParams && (request.queryParams.site || request.queryParams.site_code)) ? String(request.queryParams.site || request.queryParams.site_code).toUpperCase() : '';
 
-        // TSM Module Core Table: sn_install_base_sold_product
         var spGr = new GlideRecord('sn_install_base_sold_product');
-        if (accountId) {
-            spGr.addQuery('account', accountId);
-        }
+        spGr.addQuery('account', accountId);
         spGr.orderBy('number');
         spGr.query();
 
         while (spGr.next()) {
             var spSysId = spGr.getUniqueValue();
-            var serviceId = spGr.getValue('number') || '';
-            var serviceName = spGr.getValue('name') || '';
-            var locationName = spGr.product_location ? spGr.product_location.getDisplayValue() : '';
-            var stateVal = spGr.getValue('state') || 'installed';
+            var serviceId = spGr.getValue('number') || spSysId;
+            var serviceName = spGr.getValue('name') || 'Managed Telecom Service';
 
-            // Resolve Site Code & Site Name
-            var siteCode = 'GEN-01';
-            var sUpper = (serviceId + ' ' + serviceName + ' ' + locationName).toUpperCase();
-            if (sUpper.indexOf('BLR') !== -1 || sUpper.indexOf('BANGALORE') !== -1) {
-                siteCode = 'BLR-01';
-                if (!locationName) locationName = 'Bangalore Cloud & AI R&D Campus';
-            } else if (sUpper.indexOf('CHE') !== -1 || sUpper.indexOf('CHENNAI') !== -1) {
-                siteCode = 'CHE-02';
-                if (!locationName) locationName = 'Chennai Automotive Smart Plant';
-            } else if (sUpper.indexOf('MUM') !== -1 || sUpper.indexOf('MUMBAI') !== -1) {
-                siteCode = 'MUM-HQ';
-                if (!locationName) locationName = 'Mumbai Global HQ & Trading Floor';
-            } else if (sUpper.indexOf('SGP') !== -1 || sUpper.indexOf('SINGAPORE') !== -1) {
-                siteCode = 'SGP-01';
-                if (!locationName) locationName = 'Singapore APAC Regional Gateway';
-            } else {
-                siteCode = 'PUN-01';
-                if (!locationName) locationName = 'Pune Technical Center';
+            // 1. Prefer real cmn_location display value when product_location is properly linked
+            var locationName = '';
+            var siteCode = '';
+            var rawLocVal = String(spGr.getValue('product_location') || '').trim();
+            if (spGr.product_location) {
+                var dispLoc = String(spGr.getDisplayValue('product_location') || '').trim();
+                if (dispLoc && dispLoc !== rawLocVal) {
+                    locationName = dispLoc;
+                } else if (rawLocVal && !/^[a-f0-9]{32}$/i.test(rawLocVal)) {
+                    // Legacy raw string seeded in reference column until relinked to cmn_location
+                    locationName = rawLocVal;
+                }
+                if (spGr.product_location.correlation_id) {
+                    siteCode = String(spGr.product_location.correlation_id).trim().toUpperCase();
+                } else if (spGr.product_location.sn_tmt_core_external_id) {
+                    siteCode = String(spGr.product_location.sn_tmt_core_external_id).trim().toUpperCase();
+                }
             }
+
+            // Clean location/site code fallback from locationName or circuit ID
+            var sUpper = (serviceId + ' ' + serviceName + ' ' + locationName).toUpperCase();
+            if (!siteCode) {
+                if (sUpper.indexOf('BLR') !== -1 || sUpper.indexOf('BANGALORE') !== -1) {
+                    siteCode = 'BLR-01';
+                    if (!locationName) locationName = 'Bangalore Cloud & AI R&D Campus';
+                } else if (sUpper.indexOf('CHE') !== -1 || sUpper.indexOf('CHENNAI') !== -1) {
+                    siteCode = 'CHE-02';
+                    if (!locationName) locationName = 'Chennai Automotive Smart Plant';
+                } else if (sUpper.indexOf('MUM') !== -1 || sUpper.indexOf('MUMBAI') !== -1) {
+                    siteCode = 'MUM-HQ';
+                    if (!locationName) locationName = 'Mumbai Global HQ & Trading Floor';
+                } else if (sUpper.indexOf('SGP') !== -1 || sUpper.indexOf('SINGAPORE') !== -1) {
+                    siteCode = 'SGP-01';
+                    if (!locationName) locationName = 'Singapore APAC Regional Gateway';
+                } else if (sUpper.indexOf('PUN') !== -1 || sUpper.indexOf('PUNE') !== -1) {
+                    siteCode = 'PUN-01';
+                    if (!locationName) locationName = 'Pune Technical Center';
+                } else {
+                    siteCode = locationName ? locationName.replace(/[^A-Z0-9]/gi, '').substring(0, 6).toUpperCase() : 'SITE-01';
+                    if (!locationName) locationName = accountName || 'Enterprise Site';
+                }
+            }
+            if (!locationName) locationName = accountName || 'Enterprise Site';
+
+            if (!sitesMap[siteCode]) {
+                sitesMap[siteCode] = { code: siteCode, name: locationName, count: 0 };
+            }
+            sitesMap[siteCode].count++;
 
             if (siteParam && siteCode !== siteParam && sUpper.indexOf(siteParam) === -1) {
                 continue;
             }
 
-            // Categorize cleanly into TSM Telecom Domains
+            // Domain classification (OOB prefix/name + product offering)
+            var offeringName = spGr.prd_offering ? String(spGr.prd_offering.getDisplayValue() || '') : '';
+            var prodName = spGr.product ? String(spGr.product.getDisplayValue() || '') : '';
+            var catHint = (serviceId + ' ' + serviceName + ' ' + offeringName + ' ' + prodName).toLowerCase();
+
             var assetType = 'Core WAN & Circuits';
             var prodFamily = 'WAN & Internet';
-            var throughput = '1 Gbps';
-            var demarc = 'Cisco ASR 9001 PE';
-
-            if (serviceId.indexOf('MOB-') === 0 || serviceName.toLowerCase().indexOf('sim') !== -1) {
+            if (serviceId.toUpperCase().indexOf('MOB-') === 0 || /\b(sim|mobile|roaming|5g|data pool)\b/i.test(catHint)) {
                 assetType = 'Mobile Fleet & SIMs';
                 prodFamily = 'Mobility & IoT';
-                throughput = '5G Ultra';
-                demarc = 'Cisco Industrial 5G Gateway';
-            } else if (serviceId.indexOf('SIP-') === 0 || serviceName.toLowerCase().indexOf('sip') !== -1 || serviceName.toLowerCase().indexOf('voice') !== -1) {
+            } else if (serviceId.toUpperCase().indexOf('SIP-') === 0 || /\b(sip|voice|voice trunk|sbc)\b/i.test(catHint)) {
                 assetType = 'Voice & SIP Trunks';
                 prodFamily = 'Voice & Unified Comm';
-                throughput = serviceName.indexOf('500 Channels') !== -1 ? '500 Channels' : (serviceName.indexOf('200 Channels') !== -1 ? '200 Channels' : (serviceName.indexOf('150 Channels') !== -1 ? '150 Channels' : '100 Channels'));
-                demarc = 'AudioCodes Mediant 1000B SBC';
-            } else if (serviceId.indexOf('DIA-') === 0 || serviceName.toLowerCase().indexOf('dia') !== -1 || serviceName.toLowerCase().indexOf('dedicated internet') !== -1 || serviceName.toLowerCase().indexOf('directconnect') !== -1 || serviceName.toLowerCase().indexOf('cross-connect') !== -1) {
+            } else if (serviceId.toUpperCase().indexOf('DIA-') === 0 || serviceId.toUpperCase().indexOf('FBR-') === 0 || serviceId.toUpperCase().indexOf('CCE-') === 0 || serviceId.toUpperCase() === 'CKT-SGP-01' || /\b(dia|fiber|broadband|directconnect|cross-connect|cloud connect)\b/i.test(catHint)) {
                 assetType = 'Fiber Broadband';
-                prodFamily = serviceName.toLowerCase().indexOf('directconnect') !== -1 || serviceName.toLowerCase().indexOf('cross-connect') !== -1 ? 'Cloud & Interconnect' : 'Broadband & Optical';
-                throughput = serviceName.indexOf('10G') !== -1 ? '10 Gbps' : (serviceName.indexOf('500 Mbps') !== -1 ? '500 Mbps' : '1 Gbps');
-                demarc = 'Adtran SDX 6320 Optical ONT';
-            } else {
-                assetType = 'Core WAN & Circuits';
-                prodFamily = serviceName.toLowerCase().indexOf('ultra-low latency') !== -1 ? 'Cloud & Interconnect' : 'WAN & Internet';
-                throughput = serviceName.indexOf('10G') !== -1 ? '10 Gbps' : (serviceName.indexOf('2 Gbps') !== -1 ? '2 Gbps' : (serviceName.indexOf('500 Mbps') !== -1 ? '500 Mbps' : '1 Gbps'));
-                demarc = 'Cisco ASR 9001 PE';
+                prodFamily = (catHint.indexOf('directconnect') !== -1 || catHint.indexOf('cloud') !== -1 || catHint.indexOf('cross-connect') !== -1) ? 'Cloud & Interconnect' : 'Broadband & Optical';
             }
 
-            // Dynamically evaluate active case status for this sold product
+            // OOB DB Pricing (null/0 allowed — UI catalog config supplies domain default when 0)
+            var rawMrc = parseFloat(String(spGr.getValue('monthly_recurring_price') || '0').replace(/[^0-9.]/g, '')) || 0;
+            var rawArc = parseFloat(String(spGr.getValue('annual_recurring_price') || '0').replace(/[^0-9.]/g, '')) || 0;
+            var qtyVal = parseInt(String(spGr.getValue('quantity') || '1'), 10) || 1;
+
             var matchingCase = activeCasesBySpId[spSysId] || activeCasesByCkt[serviceId.toUpperCase()];
             var statusStr = 'Operational';
             var activeCaseNum = null;
@@ -153,16 +194,13 @@
                 location: locationName,
                 category: assetType,
                 product_family: prodFamily,
+                offering: offeringName || prodName || '',
+                quantity: qtyVal,
+                monthly_recurring_price: rawMrc > 0 ? rawMrc : null,
+                annual_recurring_price: rawArc > 0 ? rawArc : null,
+                state: spGr.getDisplayValue('state') || 'installed',
                 status: statusStr,
                 active_case: activeCaseNum,
-                bandwidth: throughput,
-                throughput: throughput,
-                demarcation: demarc,
-                telemetry: {
-                    latency_ms: (statusStr === 'Critical' || statusStr === 'Degraded') ? 48 : 14,
-                    packet_loss_pct: (statusStr === 'Critical') ? 14.8 : (statusStr === 'Degraded') ? 1.4 : 0.0,
-                    availability_30d_pct: (statusStr === 'Critical' || statusStr === 'Degraded') ? 92.1 : 99.98
-                },
                 tsm_table: 'sn_install_base_sold_product',
                 _source: 'tsm_database'
             });
@@ -180,7 +218,21 @@
             return (a.name || '').localeCompare(b.name || '');
         });
 
-        response.setBody({ result: services, total_count: services.length, tsm_module: true, _source: 'tsm_database' });
+        var dynamicSites = [];
+        for (var sk in sitesMap) {
+            if (Object.prototype.hasOwnProperty.call(sitesMap, sk)) {
+                dynamicSites.push(sitesMap[sk]);
+            }
+        }
+        dynamicSites.sort(function(a, b) { return a.name.localeCompare(b.name); });
+
+        response.setBody({
+            result: services,
+            sites: dynamicSites,
+            total_count: services.length,
+            tsm_module: true,
+            _source: 'tsm_database'
+        });
     } catch (e) {
         gs.error('[B2B Portal API /services Error] ' + e.message);
         response.setStatus(500);

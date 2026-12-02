@@ -28,6 +28,12 @@ export interface CreateCasePayload {
   contactPhone: string;
 }
 
+export interface CustomerSiteOption {
+  code: string;
+  name: string;
+  count: number;
+}
+
 export interface ManagedServiceItem {
   sysId?: string;
   id: string; // e.g. "DIA-100-LON"
@@ -36,6 +42,10 @@ export interface ManagedServiceItem {
   bandwidth: string; // "100 Mbps"
   throughput?: string;
   demarcation?: string;
+  offering?: string;
+  quantity?: number;
+  monthlyCost?: number;
+  annualCost?: number;
   location: string; // "Head Office, London"
   status: 'Operational' | 'Degraded' | 'Healing' | 'Restored' | string;
   availability: string; // "99.97%"
@@ -230,6 +240,7 @@ export interface PortalData {
   phone: string; // "+61 4 0000 0000"
   servicesList: ManagedServiceItem[];
   serviceMetrics?: ServiceMetrics;
+  sites?: CustomerSiteOption[];
   mobileSubscriptions?: MobileSubscriptionItem[];
   fiberBroadband?: FiberBroadbandItem[];
   voiceTrunks?: VoiceTrunkItem[];
@@ -334,6 +345,7 @@ export interface CustomerOrderItem {
   currentMilestone: string;
   orderedDate: string;
   estimatedDelivery: string;
+  monthlyRecurringCost?: number;
   siteName: string;
   siteCode: string;
   items: Array<{

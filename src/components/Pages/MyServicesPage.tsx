@@ -9,6 +9,10 @@ import {
   VoiceTrunkItem
 } from '../../types/portalTypes';
 import { serviceNowRestService } from '../../services/servicenowApi';
+import {
+  DOMAIN_CATALOG_CONFIG,
+  resolveServiceCatalogAttributes,
+} from '../../config/telecomCatalog.config';
 import { ManageLineModal } from '../Modals/ManageLineModal';
 import { 
   Search, 
@@ -41,15 +45,6 @@ interface MyServicesPageProps {
   isSyncing?: boolean;
 }
 
-const SITES_CONFIG = [
-  { code: 'ALL', name: 'All Sites (5 Locations)', label: 'All Sites (5)' },
-  { code: 'PUN-01', name: 'Pune Technical Center', label: 'Pune (PUN-01)' },
-  { code: 'MUM-HQ', name: 'Mumbai Global HQ & Trading Floor', label: 'Mumbai (MUM-HQ)' },
-  { code: 'BLR-01', name: 'Bangalore Cloud & AI R&D Campus', label: 'Bangalore (BLR-01)' },
-  { code: 'CHE-02', name: 'Chennai Automotive Smart Plant', label: 'Chennai (CHE-02)' },
-  { code: 'SGP-01', name: 'Singapore APAC Regional Gateway', label: 'Singapore (SGP-01)' }
-];
-
 export const MyServicesPage: React.FC<MyServicesPageProps> = ({ 
   portalData, 
   onNavigate,
@@ -58,6 +53,28 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
   onSyncCases,
   isSyncing = false
 }) => {
+  // Dynamic Enterprise Site options derived strictly from ServiceNow cmn_location / services
+  const sitesOptions = useMemo(() => {
+    const apiSites = portalData.sites && portalData.sites.length > 0
+      ? portalData.sites
+      : (() => {
+          const map = new Map<string, { code: string; name: string; count: number }>();
+          (portalData.servicesList || []).forEach(svc => {
+            const code = (svc.siteCode || 'SITE-01').toUpperCase();
+            const name = svc.siteName || svc.location || 'Enterprise Site';
+            const prev = map.get(code);
+            if (prev) prev.count += 1;
+            else map.set(code, { code, name, count: 1 });
+          });
+          return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+        })();
+
+    return [
+      { code: 'ALL', name: `All Sites (${apiSites.length} Locations)`, label: `All Sites (${apiSites.length})` },
+      ...apiSites.map(s => ({ code: s.code, name: s.name, label: `${s.name.split(' ')[0]} (${s.code})` }))
+    ];
+  }, [portalData.sites, portalData.servicesList]);
+
   // Domain tab: WAN vs Fiber vs Voice vs Mobile Fleet
   const [domainTab, setDomainTab] = useState<'wan' | 'fiber' | 'voice' | 'mobile'>('wan');
   
@@ -167,20 +184,30 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
     });
 
     if (extracted.length > 0) {
-      return extracted.map(s => ({
-        id: s.id,
-        name: s.name,
-        circuitId: s.circuitId || s.id,
-        speed: s.throughput || s.bandwidth || '1 Gbps Symmetrical',
-        status: (s.status === 'Critical' ? 'Degraded' : s.status) as any,
-        ontTerminal: s.demarcation || 'Adtran SDX 6320 Optical ONT',
-        opticalSignal: s.status === 'Critical' ? '-24.8 dBm (Alert)' : '-17.5 dBm (Optimal)',
-        staticIpPool: s.ipSubnet || '194.72.108.64/29 (5 usable IPs)',
-        location: s.location,
-        lastAssessed: s.lastAssessed || 'Just now',
-        monthlyCost: s.name.includes('10G') ? 3500 : 850,
-        activeCaseNumber: s.activeCaseNumber
-      }));
+      const fiberCfg = DOMAIN_CATALOG_CONFIG['Fiber Broadband'].fiberDefaults!;
+      return extracted.map(s => {
+        const catAttrs = resolveServiceCatalogAttributes({
+          serviceId: s.circuitId || s.id,
+          name: s.name,
+          category: 'Fiber Broadband',
+          status: (s.status === 'Critical' ? 'Critical' : s.status === 'Degraded' ? 'Degraded' : 'Operational'),
+          monthlyRecurringPriceFromDb: s.monthlyCost,
+        });
+        return {
+          id: s.id,
+          name: s.name,
+          circuitId: s.circuitId || s.id,
+          speed: s.throughput || s.bandwidth || catAttrs.bandwidth,
+          status: (s.status === 'Critical' ? 'Degraded' : s.status) as any,
+          ontTerminal: s.demarcation || fiberCfg.demarcationOnt,
+          opticalSignal: s.status === 'Critical' ? '-24.8 dBm (Alert)' : `${fiberCfg.opticalRxPowerDbm} (Optimal)`,
+          staticIpPool: s.ipSubnet || fiberCfg.staticIpBlock,
+          location: s.location,
+          lastAssessed: s.lastAssessed || 'Just now',
+          monthlyCost: s.monthlyCost || catAttrs.monthlyCost,
+          activeCaseNumber: s.activeCaseNumber
+        };
+      });
     }
 
     return [];
@@ -198,35 +225,39 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
     });
 
     if (extracted.length > 0) {
-      return extracted.map(s => ({
-        id: s.id,
-        trunkId: s.circuitId || s.id,
-        name: s.name,
-        siteCode: s.siteCode || (
-          s.location.toLowerCase().includes('pune') ? 'PUN-01' :
-          s.location.toLowerCase().includes('mumbai') ? 'MUM-HQ' :
-          s.location.toLowerCase().includes('bangalore') ? 'BLR-01' :
-          s.location.toLowerCase().includes('chennai') ? 'CHE-02' : 'SGP-01'
-        ),
-        location: s.location,
-        channels: s.name.includes('500') ? 500 : s.name.includes('300') ? 300 : s.name.includes('200') ? 200 : 100,
-        protocol: 'SIP TLS / SRTP',
-        codecs: 'G.711u / G.729a HD',
-        status: s.status as any,
-        availability: s.availability || '99.99%',
-        latency: s.latency || '12ms',
-        jitter: '1.2ms',
-        activeCaseNumber: s.activeCaseNumber,
-        lastAssessed: s.lastAssessed || 'Just now'
-      }));
+      const voiceCfg = DOMAIN_CATALOG_CONFIG['Voice & SIP Trunks'].voiceDefaults!;
+      return extracted.map(s => {
+        const catAttrs = resolveServiceCatalogAttributes({
+          serviceId: s.circuitId || s.id,
+          name: s.name,
+          category: 'Voice & SIP Trunks',
+          status: (s.status === 'Critical' ? 'Critical' : s.status === 'Degraded' ? 'Degraded' : 'Operational'),
+          monthlyRecurringPriceFromDb: s.monthlyCost,
+        });
+        return {
+          id: s.id,
+          trunkId: s.circuitId || s.id,
+          name: s.name,
+          siteCode: s.siteCode || 'SITE-01',
+          location: s.location,
+          channels: catAttrs.voiceChannels,
+          protocol: voiceCfg.signalingProtocol,
+          codecs: voiceCfg.mediaCodecs,
+          status: s.status as any,
+          availability: s.availability || voiceCfg.slaAvailabilityPct,
+          latency: s.latency || catAttrs.latency,
+          jitter: s.status === 'Critical' ? '6.4ms' : '1.2ms',
+          activeCaseNumber: s.activeCaseNumber,
+          lastAssessed: s.lastAssessed || 'Just now'
+        };
+      });
     }
 
     return [];
   }, [rawServices]);
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // 4. DOMAIN PARTITIONING: MOBILE FLEET & SIMS (100% Live CMDB)
-  // Extracts real 48+ Enterprise Mobile SIMs and IoT assets from live CMDB
+  // 4. DOMAIN PARTITIONING: MOBILE FLEET & SIMS (100% Live CMDB + Catalog Defaults)
   // ─────────────────────────────────────────────────────────────────────────────
   const liveMobileSubscriptions: MobileSubscriptionItem[] = useMemo(() => {
     const extracted = rawServices.filter(s => {
@@ -238,34 +269,40 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
              name.includes('mobile') || name.includes('sim') || name.includes('5g') || name.includes('iot');
     });
 
+    const mobCfg = DOMAIN_CATALOG_CONFIG['Mobile Fleet & SIMs'];
+    const mobDefaults = mobCfg.mobileDefaults!;
+
     return extracted.map((s, idx) => {
       const simNum = '8944 1100 2938 ' + String(1000 + idx);
       const phoneNum = '+91 98200 ' + String(90100 + idx);
-      const isChe = (s.location || '').toLowerCase().includes('chennai');
-      const isPun = (s.location || '').toLowerCase().includes('pune');
-      const isMum = (s.location || '').toLowerCase().includes('mumbai');
-      const isBlr = (s.location || '').toLowerCase().includes('bangalore');
-      const siteCode = s.siteCode || (isPun ? 'PUN-01' : isMum ? 'MUM-HQ' : isBlr ? 'BLR-01' : isChe ? 'CHE-02' : 'SGP-01');
+      const siteCode = s.siteCode || 'SITE-01';
+      const catAttrs = resolveServiceCatalogAttributes({
+        serviceId: s.circuitId || s.id,
+        name: s.name,
+        category: 'Mobile Fleet & SIMs',
+        status: (s.status === 'Critical' ? 'Critical' : s.status === 'Degraded' ? 'Degraded' : 'Operational'),
+        monthlyRecurringPriceFromDb: s.monthlyCost,
+      });
 
       return {
         id: s.circuitId || s.id || ('SUB-MOB-' + (100 + idx)),
         phoneNumber: phoneNum,
-        plan: s.name || 'Corporate Enterprise 5G Fleet Plan',
+        plan: s.name || mobDefaults.defaultPlanTier,
         status: (s.status === 'Critical' ? 'Suspended' : 'Active') as any,
         statusTone: (s.status === 'Critical' ? 'red' : 'green') as any,
-        device: s.name.includes('IoT') || s.name.includes('5G') ? 'Cisco Industrial 5G Gateway' : 'Zebra TC57 Rugged Enterprise',
+        device: s.demarcation || mobDefaults.defaultDeviceProfile,
         simNumber: simNum,
-        assignedUser: isChe ? 'Factory Dispatch Lead' : isPun ? 'Field Engineering Fleet' : 'Enterprise User',
-        department: isChe ? 'Automotive Logistics' : isPun ? 'Network Operations' : 'Enterprise Operations',
-        location: s.location || 'Pune Technical Center',
+        assignedUser: s.offering || 'Enterprise Fleet User',
+        department: mobDefaults.defaultAssignedDept,
+        location: s.location || 'Enterprise Site',
         siteCode,
         dataUsedGB: (s.telemetry && (s.telemetry as any).latency_ms) ? Number((s.telemetry as any).latency_ms) : 42.5,
-        dataLimitGB: 100,
-        monthlyCost: 55,
+        dataLimitGB: mobDefaults.defaultDataAllowanceGb,
+        monthlyCost: s.monthlyCost || catAttrs.monthlyCost,
         roamingPass: true,
         hasAlert: s.status === 'Critical',
         alertReason: s.status === 'Critical' ? 'High packet loss / telemetry alert' : undefined,
-        features: ['5G Ultra-Wideband', 'Private APN', 'Voice Roaming']
+        features: ['5G Ultra-Wideband', `APN: ${mobDefaults.apnProfile}`, 'Voice Roaming']
       };
     });
   }, [rawServices]);
@@ -451,13 +488,26 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
     return filteredMobileSubscriptions.slice(start, start + pageSize);
   }, [filteredMobileSubscriptions, currentPage]);
 
-  // Mobile Handlers
+  // Mobile Handlers (update UI optimistically + log MACD Service Request in ServiceNow)
   const handleUpdateMobileStatus = (id: string, newStatus: 'Active' | 'Suspended') => {
     const updated = serviceNowRestService.updateMobileSubscriptionStatus(id, newStatus);
     setMobileList(updated);
     if (selectedMobileLine && selectedMobileLine.id === id) {
       setSelectedMobileLine({ ...selectedMobileLine, status: newStatus });
     }
+    const matchedSvc = rawServices.find(s => (s.circuitId || s.id) === id);
+    serviceNowRestService.createSupportCase({
+      serviceId: id,
+      serviceName: matchedSvc?.name || id,
+      soldProductSysId: matchedSvc?.sysId,
+      category: 'Mobile Fleet & SIMs',
+      priority: 'P3 - Moderate',
+      subject: `${id}: SIM Status Change Requested (${newStatus})`,
+      description: `Portal user requested SIM lifecycle status change to "${newStatus}" for mobile subscription ${id}.`,
+      contactName: portalData.customer || 'Enterprise User',
+      contactEmail: portalData.email || '',
+      contactPhone: portalData.phone || '',
+    }).catch(() => {});
   };
 
   const handleModifyMobilePlan = (id: string, newPlan: string, newCost: number) => {
@@ -466,6 +516,19 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
     if (selectedMobileLine && selectedMobileLine.id === id) {
       setSelectedMobileLine({ ...selectedMobileLine, plan: newPlan, monthlyCost: newCost, dataLimitGB: 0, hasAlert: false });
     }
+    const matchedSvc = rawServices.find(s => (s.circuitId || s.id) === id);
+    serviceNowRestService.createSupportCase({
+      serviceId: id,
+      serviceName: matchedSvc?.name || id,
+      soldProductSysId: matchedSvc?.sysId,
+      category: 'Mobile Fleet & SIMs',
+      priority: 'P3 - Moderate',
+      subject: `${id}: Plan Modification to ${newPlan} ($${newCost}/mo)`,
+      description: `Portal user requested mobile plan modification to "${newPlan}" ($${newCost}/month) for subscription ${id}.`,
+      contactName: portalData.customer || 'Enterprise User',
+      contactEmail: portalData.email || '',
+      contactPhone: portalData.phone || '',
+    }).catch(() => {});
   };
 
   // Helper for category badge color
@@ -479,11 +542,11 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
   };
 
   const metrics = portalData.serviceMetrics || {
-    core_wan: 5,
-    fiber_broadband: 5,
-    voice_sip: 5,
-    mobile_fleet: 10,
-    total: 25
+    core_wan: wanCircuits.length,
+    fiber_broadband: fiberList.length,
+    voice_sip: voiceTrunks.length,
+    mobile_fleet: liveMobileSubscriptions.length,
+    total: rawServices.length
   };
 
   const wanTabCount = selectedSite === 'ALL' ? (portalData.serviceMetrics?.core_wan ?? wanSitePool.length) : wanSitePool.length;
@@ -619,7 +682,7 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
               className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer pr-1"
               title="Filter portfolio by Enterprise Site"
             >
-              {SITES_CONFIG.map(site => (
+              {sitesOptions.map(site => (
                 <option key={site.code} value={site.code}>
                   {site.name}
                 </option>
@@ -1157,7 +1220,11 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
             <div className="flex items-center gap-4 shrink-0">
               <div className="text-right">
                 <div className="text-[10px] text-blue-200 uppercase font-black tracking-wider">Optical Availability</div>
-                <div className="text-lg font-black font-mono text-emerald-400">99.99%</div>
+                <div className="text-lg font-black font-mono text-emerald-400">
+                  {fiberSitePool.some(f => f.status !== 'Operational')
+                    ? `${Math.max(95.0, 99.99 - fiberSitePool.filter(f => f.status !== 'Operational').length * 0.45).toFixed(2)}%`
+                    : DOMAIN_CATALOG_CONFIG['Fiber Broadband'].slaAvailabilityPct}
+                </div>
               </div>
             </div>
           </div>
@@ -1354,7 +1421,9 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
             <div className="flex items-center gap-4 shrink-0">
               <div className="text-right">
                 <div className="text-[10px] text-blue-200 uppercase font-black tracking-wider">Total Concurrent Channels</div>
-                <div className="text-lg font-black font-mono text-emerald-400">1,800 Ch</div>
+                <div className="text-lg font-black font-mono text-emerald-400">
+                  {voiceSitePool.reduce((sum, v) => sum + (v.channels || 0), 0).toLocaleString('en-US')} Ch
+                </div>
               </div>
             </div>
           </div>
@@ -1594,7 +1663,9 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
               <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Subscriptions</div>
               <div className="mt-1 text-2xl font-black text-slate-900 font-mono">{mobileSiteTotal}</div>
               <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                {selectedSite === 'ALL' ? 'Corporate Mobile Fleet (All 5 Sites)' : SITES_CONFIG.find(s => s.code === selectedSite)?.name || 'Filtered Site'}
+                {selectedSite === 'ALL'
+                  ? `Corporate Mobile Fleet (${Math.max(1, sitesOptions.length - 1)} Sites)`
+                  : sitesOptions.find(s => s.code === selectedSite)?.name || 'Filtered Site'}
               </div>
             </Card>
 
@@ -1615,9 +1686,9 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
             <Card className="p-4 bg-white border border-slate-200">
               <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Monthly Fleet MRR</div>
               <div className="mt-1 text-2xl font-black text-slate-900 font-mono">
-                £{mobileTotalMRR.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                ${mobileTotalMRR.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">BACS Direct Debit Ledger</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Enterprise Recurring Charge</div>
             </Card>
           </div>
 

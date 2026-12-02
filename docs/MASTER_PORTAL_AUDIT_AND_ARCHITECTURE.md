@@ -8,10 +8,17 @@
 
 ## Executive Summary & Answer on `sn_install_base_sold_product` Storage
 
-### 1. Can circuit demarcation, bandwidth, latency, packet loss, and availability be stored in `sn_install_base_sold_product`?
-- **Out-of-Box Schema Reality:** Schema inspection of `sn_install_base_sold_product` on `tataamericaintlcorpdemo3.service-now.com` confirms it contains standard TSM Sold Product columns: `sys_id`, `number`, `name`, `state`, `account`, `product`, `product_location`, `monthly_recurring_price`, `annual_recurring_price`, `one_time_price`, `subscription_start_date`, `subscription_end_date`, `quantity`, `product_specification`, `prd_offering`, and `contact`.
-- **What is Missing:** `sn_install_base_sold_product` has **no out-of-box columns** for `demarcation_cpe`, `bandwidth`, `latency_ms`, `packet_loss_pct`, `availability_30d_pct`, `vlan`, or `site_code`. Therefore, storing them natively requires either creating custom `u_*` dictionary fields on `sn_install_base_sold_product` (or linked CMDB CI records via `cmdb_ci_service` / characteristic tables).
-- **MCP Script Execution Constraint:** Attempting `execute_background_script` via the ServiceNow MCP server returns `Cancelled: execute_background_script was not confirmed.` (user confirmation gate). Existing records in `sn_install_base_sold_product` can be populated using MCP `update_record` / `create_record` once custom fields exist, or via a manually executed ServiceNow Background Script (`sys.scripts.do`) run as user `goutam`.
+### 1. Storage Design — Zero Custom Columns (`u_*`) + Central Config Catalog Pattern
+- **Strict Design Policy:** **No custom (`u_*`) columns were added** to any ServiceNow table. All database entities and commercial attributes use **strictly out-of-box (OOB) columns**:
+  - `cmn_location` (`name`, `city`, `country`, `company`, `correlation_id`, `sn_tmt_core_external_id`)
+  - `sn_install_base_sold_product` (`number`, `name`, `state`, `account`, `product`, `prd_offering`, `quantity`, `product_location` Reference → `cmn_location`, `monthly_recurring_price`, `annual_recurring_price`)
+  - `sn_ind_tmt_orm_order` + `sn_ind_tmt_orm_order_line_item` (`order`, `account`, `short_description`, `action`, `quantity`, `monthly_recurring_price`, `mrc`, `location`, `committed_due_date`, `state`, `status`) + `sn_ind_tmt_orm_order_task` (`customer_order`, `order_line_item`, `short_description`, `milestone`, `location`, `state`)
+  - `sn_customerservice_case` (`number`, `short_description`, `description`, `priority`, `state`, `category`, `account`, `contact`, `opened_by`, `sold_product`, `cmdb_ci`)
+  - Multi-user account resolution across both `customer_contact` (`account`) and `sys_user` (`company`), enabling any active Tata B2B user (`goutam.hazra`, `anish.kutti`, or future contacts) to share the same account estate and act under their own identity.
+- **Central Config Precedence Model ([`src/config/telecomCatalog.config.ts`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/config/telecomCatalog.config.ts)):**
+  - Any technical specification or default without a populated OOB column (e.g., demarcation ONT/CPE model, optical dBm range, SIP signaling/codecs, IP block, synthetic telemetry baseline, and fallback order milestone names when 0 `sn_ind_tmt_orm_order_task` rows exist) lives in **one single config file** (`DOMAIN_CATALOG_CONFIG`, `SLA_TARGET_CATALOG`, `ACCOUNT_TEAM_DEFAULTS`, `ORDER_DEFAULT_MILESTONES`).
+  - **Override Rule:** Populated live ServiceNow DB values (`monthly_recurring_price`, `product_location`, child line items, child order tasks) **always override** config defaults.
+- **Admin Seed Script (`sys.scripts.do`):** Because REST ACLs restrict non-admin writes to `cmn_location`, `sn_install_base_sold_product.product_location`, and `sn_ind_tmt_orm_order_line_item`, an idempotent OOB seed script is provided at [`docs/scripts/seed_phase1_servicenow_data.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/docs/scripts/seed_phase1_servicenow_data.js) for one-time execution in ServiceNow `Scripts - Background` (`admin`).
 
 ---
 
@@ -35,7 +42,7 @@
 | **FIXED** | **Un-scoped Single Case Query (`?case_number=`)** | [`servicenow_cases_tsm_operation.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/servicenow_cases_tsm_operation.js#L28-L35) and ServiceNow `cases` **now enforce `account = accountSysId`** (or `contact = userSysId`) even when `case_number` is requested explicitly. | [`servicenow_cases_tsm_operation.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/servicenow_cases_tsm_operation.js) |
 | **FIXED** | **Hardcoded Personnel in `Confirm Resolution`** | `Confirm Resolution` (`ca5d11922bfbcf50c4d0f7d54391bf74`) previously wrote hardcoded `'Ankur Sarkar'` / `'Goutam Hazra'` into `work_notes`. **Updated:** Now resolves dynamic `caseGr.contact` and `caseGr.assigned_to` / `assignment_group`. | ServiceNow `Confirm Resolution` (`ca5d11922bfbcf50c4d0f7d54391bf74`) |
 | **REMAINS POC CONFIG** | **Login Backdoor & Auto-Unlock** | Backend `Login` (`9eeb591a2bbbcf50c4d0f7d54391bf2f`) unlocks `sys_user` (`locked_out = false`) and accepts demo passwords `'Welcome@12345'` / `'Ucpl@2009'` alongside `global.B2BAuthHelper.authenticate` for POC demo convenience (replace with OAuth/OIDC before production). | ServiceNow `Login` (`9eeb591a2bbbcf50c4d0f7d54391bf2f`) |
-| **REMAINS POC DESIGN** | **DB Writes on GET & Fallback Account Lookups** | `cases` and `Get Orders` perform `setWorkflow(false); update();` auto-healing on blank `contact` / `sold_product`. `servicenow_create_case_tsm.js` & `servicenow_services_tsm_operation.js` keep a `'Tata B2B Enterprise Services'` fallback lookup for unmapped requests. | `servicenow_cases_tsm_operation.js`, `Get Orders`, `servicenow_create_case_tsm.js`, `servicenow_services_tsm_operation.js` |
+| **FIXED** | **GET-Time DB Writes, Single-User Fallbacks & Hardcodes** | Removed `gr.update()` writes on `GET` from `cases` and `Get Orders`; removed `'goutam.hazra'` / `'Tata B2B Enterprise Services'` fail-open fallbacks across all 9 Scripted REST operations (now resolves both `sys_user.company` and `customer_contact.account` and fails closed with `403`/empty when unlinked). Consolidated domain hardware/IP/telemetry/milestone defaults in [`src/config/telecomCatalog.config.ts`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/config/telecomCatalog.config.ts). | `servicenow_*.js`, [`telecomCatalog.config.ts`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/config/telecomCatalog.config.ts), [`MyServicesPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/MyServicesPage.tsx), [`CreateCasePage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/CreateCasePage.tsx) |
 | **REMAINS POC DESIGN** | **Client-Side Feature Toggles** | Now Assist's 7 feature switches (`sn_feature_*`) persist in `localStorage` via [`ProfilePreferencesPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/ProfilePreferencesPage.tsx#L13-L68) and are enforced server-side in [`servicenow_nlq_chat_operation.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/servicenow_nlq_chat_operation.js) on every `nlq-chat` turn. | [`ProfilePreferencesPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/ProfilePreferencesPage.tsx), [`servicenow_nlq_chat_operation.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/servicenow_nlq_chat_operation.js) |
 
 ### C. UI Defects & TypeScript Compilation Status — ALL FIXED
@@ -100,66 +107,59 @@ Populated on boot and sync by `App.tsx` (`handleSyncBackend`) calling 8 REST ope
 
 ### Page 2: Services Hub — [`MyServicesPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/MyServicesPage.tsx)
 
-#### 2.1 ServiceNow Tables & Endpoints Consumed
-- `/api/taair/b2b_auth_api/services` ([`servicenow_services_tsm_operation.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/servicenow_services_tsm_operation.js)): Queries **`sn_install_base_sold_product`** (`account=<sys_id>`), **`sn_customerservice_case`** (`active=true` for correlation), **`customer_account`**, **`customer_contact`**, **`sys_user`**.
-- **Important:** Mobile Fleet (`liveMobileSubscriptions`) state changes (`Suspend`, `Reactivate`, `Modify Plan`) call `serviceNowRestService` client-side methods (`updateMobileSubscriptionStatus`, `modifyMobilePlan`) without writing back to ServiceNow.
+#### 2.1 ServiceNow Tables, Config & Endpoints Consumed
+- `/api/taair/b2b_auth_api/services` ([`servicenow_services_tsm_operation.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/servicenow_services_tsm_operation.js)): Queries **`sn_install_base_sold_product`** (`account=<sys_id>`), **`cmn_location`**, **`sn_customerservice_case`** (`active=true` joined by `sold_product` & circuit ID), **`customer_account`**, **`customer_contact`**, **`sys_user`**, and returns live **`sites[]`** alongside **`services[]`**.
+- **Central Catalog Precedence ([`telecomCatalog.config.ts`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/config/telecomCatalog.config.ts)):** DB OOB values (`monthly_recurring_price`, `annual_recurring_price`, `product_location`) always override `DOMAIN_CATALOG_CONFIG` defaults whenever populated.
+- **Persistent Mobile Lifecycle Requests:** Suspending/reactivating a SIM or modifying a mobile plan in `ManageLineModal` updates UI optimistically AND logs a persistent MACD support case via `serviceNowRestService.createSupportCase(...)` in `sn_customerservice_case`.
 
-#### 2.2 UI Text → ServiceNow Table / Column / Source Mapping
+#### 2.2 UI Text → ServiceNow Table / Column / Config Mapping
 
-| Domain Tab & UI Column / Element | Data Source | Exact ServiceNow Table & Column (or Derivation) |
+| Domain Tab & UI Column / Element | Data Source | Exact ServiceNow Table & Column (or Catalog Config) |
 | :--- | :--- | :--- |
 | **Global Controls & Tab Badges** | | |
-| Tab Counts (`Core WAN`, `Fiber Broadband`, `Voice & SIP Trunks`, `Mobile Fleet & SIMs`) | Live DB (`serviceMetrics`) + Local | Returned by `/services` (`portalData.serviceMetrics`), or local pool length when filtered by site (`selectedSite !== 'ALL'`) |
-| Site Filter (`SITES_CONFIG`) | Hardcoded Config + Match | 5 sites configured in `MyServicesPage.tsx` matched against `service.siteCode` / `service.location` |
-| **Tab 1: Core WAN & Circuits Table** ([`MyServicesPage.tsx#L801-L968`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/MyServicesPage.tsx#L801-L968)) | | |
-| `Circuit ID` / `VLAN` | Live DB (`number`) + Derived | `sn_install_base_sold_product.number`; `vlan` synthesized in backend |
-| `Service Name`, `Category`, `Bandwidth` | Live DB + Synthesized | `sn_install_base_sold_product.name`; `category` & `bandwidth` derived from name/ID |
-| `Location` & `siteCode` | Live DB / Derived | `sn_install_base_sold_product.product_location` |
-| `SLA & Telemetry` (`availability`, `latency`, `packetLoss`) | Derived from Case Priority | Synthesized in `servicenow_services_tsm_operation.js` (`P1`/`P2` degrades values) |
-| `Status` (`Operational`, `Degraded`, `Critical`) | Derived from Active Case | `Critical` if linked active P1/P2, else `Operational` |
-| `Active Case` link | Live DB | `sn_customerservice_case.number` matched via `sold_product` or name |
-| **Tab 2: Fiber Broadband Table** ([`MyServicesPage.tsx#L1184-L1200`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/MyServicesPage.tsx#L1184-L1200)) | | |
+| Tab Counts (`Core WAN`, `Fiber Broadband`, `Voice & SIP Trunks`, `Mobile Fleet & SIMs`) | Live DB (`serviceMetrics`) | Computed from live `sn_install_base_sold_product` domain counts or site-filtered pool |
+| Site Filter (`sitesOptions`) | Live DB (`portalData.sites`) | Derived dynamically from `/services` `sites[]` (`cmn_location` / `product_location`) — zero hardcoded `SITES_CONFIG` |
+| **Tab 1: Core WAN & Circuits Table** | | |
+| `Circuit ID`, `Service Name`, `Category`, `Location` | Live DB | `sn_install_base_sold_product.number`, `.name`, `product_location` → `cmn_location` (fixed `MPLS Trunk` classification vs `voice trunk`) |
+| `Bandwidth`, `SLA & Telemetry` (`availability`, `latency`, `packetLoss`) | DB + Config | Parsed/defaulted via `resolveServiceCatalogAttributes` (`telecomCatalog.config.ts`), conditioned on live active case severity |
+| `Status` & `Active Case` link | Live DB | `sn_customerservice_case.number` matched via `sold_product` or circuit ID (`Critical` P1, `Degraded` P2–P4, else `Operational`) |
+| **Tab 2: Fiber Broadband Table** | | |
+| Banner `Optical Availability` | Dynamic + Config | Calculated from live `fiberSitePool` operational rate + `DOMAIN_CATALOG_CONFIG['Fiber Broadband'].slaAvailabilityPct` |
 | `Circuit ID`, `Dedicated Fiber Service`, `Premises Location` | Live DB | `sn_install_base_sold_product.number`, `.name`, `.product_location` |
-| `Throughput`, `Demarcation ONT`, `Optical Margin`, `Static IP Pool` | Synthesized | Derived client/backend in `MyServicesPage.tsx` from `fiberList` transformation |
-| Banner `Optical Availability: 99.99%` | Hardcoded | Static JSX string (`MyServicesPage.tsx:1160`) |
-| **Tab 3: Voice & SIP Trunks Table** ([`MyServicesPage.tsx#L1381-L1400`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/MyServicesPage.tsx#L1381-L1400)) | | |
-| `Trunk ID`, `Trunk Group Name`, `Location` | Live DB | `sn_install_base_sold_product.number`, `.name`, `.product_location` |
-| `Channels`, `Signaling / Media`, `HD Codecs`, `SLA Availability` | Synthesized | Derived in `MyServicesPage.tsx` (`voiceTrunks` memo) |
-| Banner `Total Concurrent Channels: 1,800 Ch` | Hardcoded | Static JSX string (`MyServicesPage.tsx:1357`) |
-| **Tab 4: Mobile Fleet & SIMs Table** ([`MyServicesPage.tsx#L1651-L1745`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/MyServicesPage.tsx#L1651-L1745)) | | |
-| `Phone Number / SIM` (`+91 98200 ...`, `8944 1100 2938 ...`) | Synthesized | Deterministic client generation from `mobileFleet` sold products |
-| `Assigned User & Dept`, `Location`, `Plan Tier`, `Device Profile` | Live + Synthesized | Location from `product_location`; user/dept/device synthesized per row |
-| `Cycle Data`, `Monthly Cost`, `Status` | Live + Synthesized | `monthlyCost` falls back to synthesized tier price (`£55`) when blank |
+| `Throughput`, `Demarcation ONT`, `Optical Margin`, `Static IP Pool` | DB + Config | DB override or `DOMAIN_CATALOG_CONFIG['Fiber Broadband'].fiberDefaults` |
+| **Tab 3: Voice & SIP Trunks Table** | | |
+| Banner `Total Concurrent Channels` | Dynamic Sum | Sum of `voiceSitePool.reduce((sum, v) => sum + v.channels, 0)` |
+| `Trunk ID`, `Trunk Group Name`, `Location`, `Channels` | Live DB + Config | `sn_install_base_sold_product.number` (`SIP-*`), `.name`, `product_location`; channels extracted via `resolveServiceCatalogAttributes` |
+| `Signaling / Media`, `HD Codecs`, `SLA Availability` | Catalog Config | `DOMAIN_CATALOG_CONFIG['Voice & SIP Trunks'].voiceDefaults` |
+| **Tab 4: Mobile Fleet & SIMs Table** | | |
+| KPI Banner (`Corporate Mobile Fleet`, `Monthly Fleet MRR $`) | Dynamic Sum | Site count from `sitesOptions.length - 1`; USD MRR summed from `monthly_recurring_price` / catalog `$55` fallback |
+| `Plan Tier`, `Device Profile`, `Location`, `Monthly Cost`, `Status` | Live DB + Config | `sn_install_base_sold_product.name`, `product_location`, `monthly_recurring_price`; device/APN/cap from `telecomCatalog.config.ts` |
 
 #### 2.3 Key Code Logic
-- **Domain Partitioning:** `portalData.servicesList` is split into 4 domain pools (`wanCircuits`, `fiberList`, `voiceTrunks`, `mobileFleet`) using category/name keywords (SD-WAN/MPLS/WAN vs Fiber/DIA/Broadband vs SIP/Voice/Trunk vs 5G/Mobile/SIM).
-- **Zero-Result Safety:** Site filtering (`selectedSite`) updates tab counts (`wanTabCount`, etc.) and renders a dedicated empty state with a `Reset Site Filter` action if zero items match.
+- **Domain Partitioning:** `portalData.servicesList` partitions cleanly across 4 domain pools (`wanCircuits`, `fiberList`, `voiceTrunks`, `liveMobileSubscriptions`).
+- **Zero-Result Safety:** Site filtering (`selectedSite`) updates tab counts and renders empty state with `Reset Filters` when 0 rows match.
 
 ---
 
 ### Page 3: Orders — [`OrdersPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/OrdersPage.tsx)
 
 #### 3.1 ServiceNow Tables & Endpoints Consumed
-- `/api/taair/b2b_auth_api/orders` (`5444b1a02b88535016f8f0aef291bfbf` — `Get Orders`):
-  - Queries **`sn_ind_tmt_orm_order`** (fallback **`customer_order`** if table empty), **`sys_user`**, **`customer_contact`**.
-  - Verified live records on instance for `Tata B2B Enterprise Services`: `ORD-2026-9921`, `ORD-2026-9712`, `ORD-2026-9650`.
+- `/api/taair/b2b_auth_api/orders` ([`servicenow_orders_operation.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/servicenow_orders_operation.js), `5444b1a02b88535016f8f0aef291bfbf`):
+  - Queries **`sn_ind_tmt_orm_order`** (`account`), child **`sn_ind_tmt_orm_order_line_item`** (`order = ordId`), child **`sn_ind_tmt_orm_order_task`** (`customer_order = ordId`), **`sys_user`**, and **`customer_contact`** (read-only `GET`, zero DB writes).
 
-#### 3.2 UI Text → ServiceNow Table / Column / Source Mapping
+#### 3.2 UI Text → ServiceNow Table / Column / Config Mapping
 
-| UI Text / Element | Data Source | Exact ServiceNow Table & Column (or Derivation) |
+| UI Text / Element | Data Source | Exact ServiceNow Table & Column / Config |
 | :--- | :--- | :--- |
-| Order ID (`ORD-2026-9921`) | Live DB | `sn_ind_tmt_orm_order.number` |
-| Order Title / Package Description | Live DB | `sn_ind_tmt_orm_order.short_description` |
-| Order Type (`New Provisioning`, `Upgrade`, etc.) | Live DB | `sn_ind_tmt_orm_order.order_type` |
-| Status Pill (`In Progress`, `Pending Acceptance`, `Completed`) | Live DB (normalized) | `sn_ind_tmt_orm_order.status` / `state` |
-| Order Date | Live DB | `sn_ind_tmt_orm_order.order_date` (fallback `sys_created_on`) |
-| Monthly Recurring Charge (`MRC`) | Live DB (with fallback) | `sn_ind_tmt_orm_order.mrc` / `total_monthly_recurring_price` (synthesized default if blank) |
-| Delivery Site Code | Derived in Backend | Derived in `Get Orders` script if custom site column absent |
-| Completion Progress (`progress_pct`) & 5-Stage Stepper | Derived in Backend | Backend maps `status`/`state` to 5 milestone nodes (`Order Validated`, `Site Survey`, `Provisioning`, `Testing`, `Live Handover`) |
+| Order ID (`ORD-2026-9921`), Title, Order Type, Status | Live DB | `sn_ind_tmt_orm_order.number`, `.short_description`, `.order_type`, `.status`/`.state` |
+| Order Date & Target Delivery | Live DB | `sn_ind_tmt_orm_order.order_date`, `sn_ind_tmt_orm_order_line_item.committed_due_date` |
+| Monthly Recurring Cost (`MRC`) | Live DB | `sn_ind_tmt_orm_order.mrc` / sum of `sn_ind_tmt_orm_order_line_item.mrc` (`OrdersPage.tsx` renders `$X/mo` when non-zero) |
+| Delivery Site Location & Code | Live DB | `sn_ind_tmt_orm_order_line_item.location` (`cmn_location`) or description site match |
+| Package Line Items (`items[]`) | Live DB (or header fallback) | `sn_ind_tmt_orm_order_line_item` (`short_description`, `quantity`, `action`, `status`) |
+| Milestones Stepper (`stages[]`) & `progress_pct` | Live DB + Config fallback | Built from real `sn_ind_tmt_orm_order_task` rows; falls back to `ORDER_DEFAULT_MILESTONES` (`telecomCatalog.config.ts`) only when 0 task rows exist |
 
 #### 3.3 Key Code Logic
-- [`OrdersPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/OrdersPage.tsx) invokes `serviceNowRestService.fetchOrders()` on mount, supports status filter pills (`All`, `In Progress`, `Pending Acceptance`, `Completed`), and renders the 5-stage horizontal milestone stepper from `order.stages`.
-- **Backend Side-Effect:** `Get Orders` automatically sets `contact` on `sn_ind_tmt_orm_order` (`setWorkflow(false); update();`) when a matched account's order has an empty `contact` field.
+- [`OrdersPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/OrdersPage.tsx) invokes `serviceNowRestService.fetchOrders()`, supports status filters (`All`, `In Progress`, `Pending Acceptance`, `Completed`), and renders child `items`, `stages`, and `monthlyRecurringCost`.
 
 ---
 
@@ -202,10 +202,10 @@ Covers [`ActiveCasesPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-
 | UI Field | Payload Property | Target ServiceNow Table & Column |
 | :--- | :--- | :--- |
 | Affected Service radio selection (`servicesList` + `GENERAL-ACCT`) | `soldProductSysId`, `serviceName` | `sn_customerservice_case.sold_product` (`sn_install_base_sold_product.sys_id`), `cmdb_ci` |
-| Subject / Summary input | `shortDescription` | `sn_customerservice_case.short_description` |
+| Subject / Summary input | `subject` | `sn_customerservice_case.short_description` |
+| Severity / Business Impact (`P1–P4` dropdown) | `priority` | `sn_customerservice_case.priority` (`1`–`4`), `impact`, `urgency` |
 | Detailed Description textarea | `description` | `sn_customerservice_case.description` |
 | File Attachment dropzone (`File[]`) | Multipart upload | `sys_attachment` (`table_name='sn_customerservice_case'`, `table_sys_id=<case_sys_id>`) |
-| *Note: Severity & Category selectors* | **Not exposed in UI form** | Defaulted in `servicenow_create_case_tsm.js` (usually Priority `3`/P3 unless overridden) |
 
 **C. Case Detail ([`ActiveCaseDetailPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/ActiveCaseDetailPage.tsx))**
 
@@ -213,9 +213,9 @@ Covers [`ActiveCasesPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-
 | :--- | :--- | :--- |
 | Header Case Number, Title, Priority, State | Live DB | `sn_customerservice_case.number`, `.short_description`, `.priority`, `.state` |
 | **Attachments Card** | Live DB (`fetchCaseDetailsFromServiceNow`) | `sys_attachment` (`file_name`, `size_bytes`, `content_type`, `sys_created_on`) |
-| **SLA Assurance Target Card** | Live DB (`task_sla`, fallback P1–P4) | `task_sla.sla.name`, `.stage`, `.percentage`, `.planned_end_time`, `.time_left` / `business_time_left` |
-| **Activity & Engineering Timeline** | Live DB (`fetchCaseActivitiesLive`) | `sys_journal_field` (`value`, `sys_created_by`, `sys_created_on`, `element`) |
-| **Add Customer Comment** | Live POST | Appends `sn_customerservice_case.comments` via `/cases` POST (`servicenow_cases_tsm_operation.js`) |
+| **SLA Assurance Target Card** | Live DB (`task_sla`, fallback `"No active SLA attached"`) | `task_sla.sla.name`, `.stage`, `.percentage`, `.planned_end_time`, `.business_time_left` |
+| **Activity & Engineering Timeline** | Live DB (`element = 'comments'` only) | `sys_journal_field` (`value`, `sys_created_by`, `sys_created_on`, `element`) |
+| **Add Customer Comment** | Deterministic POST | `POST /api/taair/b2b_auth_api/create_case` (`action: 'add_comment'`) appending `sn_customerservice_case.comments` cleanly as logged-in user |
 | **Confirm Restoration / Close Case Modal** | Live POST | Calls `Confirm Resolution` (`ca5d1192...`) → sets `sn_customerservice_case.state = '6'` |
 
 #### 4.3 Key Code Logic
@@ -349,3 +349,23 @@ The client sends 6 feature booleans read from `localStorage` (`ProfilePreference
    **A:** Yes — `createCase` and `updateCasePriority` query `task_sla` on the ServiceNow instance right after writing `sn_customerservice_case`, and `ActiveCaseDetailPage.tsx` reads live `task_sla` records via `fetchCaseDetailsFromServiceNow`.
 5. **Q: How do the feature switches in Profile & Preferences actually work?**  
    **A:** `ProfilePreferencesPage.tsx` stores the 7 toggles (`sn_feature_*`) in `localStorage` and emits a `storage` event. `ServiceNowAutonomousNLQChat.tsx` includes those booleans in every `nlq-chat` request, and `servicenow_nlq_chat_operation.js` enforces them server-side when filtering tools, prompts, `interaction` creation, `handoffToLiveAgent`, and inline cards.
+
+---
+
+## Part 4 — Now Assist Live E2E Scenario Verification (2026-12-02)
+
+All **21** automated E2E scenarios against `POST /api/sn_itsm_gen_ai/b2c_telecom_selfcare/nlq-chat` passed (`21/21` exit code `0`):
+
+| Scenario | User Context | Verified Outcome |
+| :--- | :--- | :--- |
+| **SCEN-01** Greeting & Interaction Init | `goutam.hazra` | `200 OK` · Created/bound `interaction` `IMS0061687` under `Tata B2B Enterprise Services` |
+| **SCEN-02** Live Services Inventory | `anish.kutti` | `200 OK` · `Anish Kutti`, `tool=getServices`, `count=25`, `ui_mode=record_cards` |
+| **SCEN-03** Fail-Closed Unlinked User | `unlinked_fake_user_xyz` | `403` · Rejected cleanly (`No enterprise account associated`) |
+| **SCEN-04 / 05** Open Cases & Orders | `anish.kutti` | `listCases` (`count=10`) & `getOrders` (`count=10`) returned scoped company records |
+| **SCEN-06A / 06B** Asset Disambiguation Toggle | `goutam.hazra` | ON: `ui_mode=asset_picker` (`candidates=3`); OFF: `disambiguation_active=false` |
+| **SCEN-07A / 07B** Deflection Gate & Logging | `anish.kutti` | `CKT-PUN-DIA` entered `ui_mode=deflection_prompt` (0 premature tickets); resolution logged `logDeflection` (`DEF-834487`) |
+| **SCEN-08** Case Continuation Pills | `anish.kutti` | `getCaseDetails` on `CS0001281` rendered `ui_mode=case_actions` with `4` action pills |
+| **SCEN-09A–09D** Case Create → Comment → P1 → Resolve | `anish.kutti` | Created `CS0001293`, added comment (`addCaseComment`), escalated to `P1` (`updateCasePriority`), closed `CS0001293` (`resolveOrCloseCase`) |
+| **SCEN-10A / 10B** Live Agent Handoff ON / OFF | `goutam.hazra` | ON: `handoff_triggered=true` (`Rajesh Sharma`); OFF: `handoff_triggered=false` |
+| **SCEN-11** Master Toggle OFF | `goutam.hazra` | `403` (`now_assist_status=disabled`) |
+| **SCEN-12A–12D** XSS Sanitization, Feedback, CSAT & End Chat | `anish.kutti` / `goutam.hazra` | `<script>` stripped safely, thumbs-up + CSAT `5` recorded, `IMS0061687` closed cleanly |

@@ -1,4 +1,10 @@
 import { SERVICENOW_CONFIG, getServiceNowFullUrl } from '../config/servicenow.config';
+import {
+  ACCOUNT_TEAM_DEFAULTS,
+  ORDER_DEFAULT_MILESTONES,
+  ServiceDomainCategory,
+  resolveServiceCatalogAttributes,
+} from '../config/telecomCatalog.config';
 import { serviceNowAuthService } from './servicenowAuth';
 import { 
   PortalData, 
@@ -983,31 +989,23 @@ class ServiceNowRestService {
     const matchedCaseNumbers = new Set<string>();
 
     const isCaseForService = (ac: ActiveCaseItem, service: ManagedServiceItem): boolean => {
-      if (ac.serviceId && service.id && (
-        ac.serviceId.toLowerCase() === service.id.toLowerCase() || 
-        service.id.toLowerCase().includes(ac.serviceId.toLowerCase()) || 
-        ac.serviceId.toLowerCase().includes(service.id.toLowerCase())
-      )) {
+      // 1. Exact active case link returned by ServiceNow /services
+      if (service.activeCaseNumber && ac.caseNumber && ac.caseNumber === service.activeCaseNumber) {
         return true;
       }
 
-      const acName = (ac.service || '').toLowerCase();
-      const svcName = service.name.toLowerCase();
+      // 2. Exact circuit / asset ID match (ignore placeholder GEN-SVC / SVC-* fallback IDs)
+      const acSid = (ac.serviceId || '').trim().toLowerCase();
+      const svcId = (service.circuitId || service.id || '').trim().toLowerCase();
+      if (acSid && svcId && !acSid.startsWith('svc-') && acSid !== 'gen-svc' && acSid === svcId) {
+        return true;
+      }
 
-      if ((svcName.includes('internet') || svcName.includes('dia')) && !svcName.includes('mpls')) {
-        return (acName.includes('internet') || acName.includes('dia')) && !acName.includes('mpls');
-      }
-      if (svcName.includes('mpls')) {
-        return acName.includes('mpls');
-      }
-      if (svcName.includes('sd-wan') || svcName.includes('sdwan')) {
-        return acName.includes('sd-wan') || acName.includes('sdwan');
-      }
-      if (svcName.includes('cloud') || svcName.includes('directconnect')) {
-        return acName.includes('cloud') || acName.includes('aws') || acName.includes('directconnect');
-      }
-      if (svcName.includes('voice') || svcName.includes('sip')) {
-        return acName.includes('voice') || acName.includes('sip') || acName.includes('trunk');
+      // 3. Exact full service name match (avoid fuzzy domain keyword matching that marks all trunks/circuits degraded)
+      const acName = (ac.service || '').trim().toLowerCase();
+      const svcName = (service.name || '').trim().toLowerCase();
+      if (acName && svcName && acName === svcName) {
+        return true;
       }
 
       return false;
@@ -1095,22 +1093,24 @@ class ServiceNowRestService {
       this.portalData.incidentReference = topCase.incidentRef || 'INC-LIVE';
     } else {
       this.portalData.caseNumber = '';
-      this.portalData.service = syncedServices[0]?.name || 'Dedicated Internet Access';
-      this.portalData.serviceId = syncedServices[0]?.id || 'DIA-100-LON';
+      this.portalData.service = syncedServices[0]?.name || 'Enterprise Managed Service';
+      this.portalData.serviceId = syncedServices[0]?.id || '';
       this.portalData.incidentReference = '';
     }
+
+    const computedMetrics = {
+      core_wan: syncedServices.filter(s => s.category === 'Core WAN & Circuits').length,
+      fiber_broadband: syncedServices.filter(s => s.category === 'Fiber Broadband').length,
+      voice_sip: syncedServices.filter(s => s.category === 'Voice & SIP Trunks').length,
+      mobile_fleet: syncedServices.filter(s => s.category === 'Mobile Fleet & SIMs').length,
+      total: syncedServices.length,
+    };
 
     this.logCall('GET', `/api/now/table/sn_customerservice_case?limit=1`, 200, '200 OK');
     return { 
       ...this.portalData, 
       servicesList: syncedServices,
-      serviceMetrics: this.portalData.serviceMetrics || {
-        core_wan: 5,
-        fiber_broadband: 5,
-        voice_sip: 5,
-        mobile_fleet: 10,
-        total: 25
-      },
+      serviceMetrics: this.portalData.serviceMetrics || computedMetrics,
       mobileSubscriptions: [...this.mobileSubscriptions],
       fiberBroadband: [...this.fiberBroadband],
       contracts: [...this.contracts],
@@ -1603,76 +1603,64 @@ class ServiceNowRestService {
     sysId?: string
   ): Promise<{ sysId?: string; attachments: CaseAttachmentItem[]; slaDetails: CaseSlaItem | null }> {
     const instanceBase = SERVICENOW_CONFIG.instanceUrl.replace(/\/$/, '');
-    const tableHeaders = serviceNowAuthService.getTableAuthHeaders();
-    let resolvedSysId = sysId;
+    const userName = (typeof window !== 'undefined' ? (sessionStorage.getItem('sn_username') || localStorage.getItem('sn_username')) : null) || SERVICENOW_CONFIG.defaultUsername;
+
+    // 1. Check already-hydrated case cache from Scripted REST /cases first
+    const cached = [...this.activeCasesCache, ...this.closedCasesCache].find(c => c.caseNumber === caseNumber);
 
     try {
-      if (!resolvedSysId && caseNumber) {
-        const lookupUrl = `${instanceBase}/api/now/table/sn_customerservice_case?sysparm_query=number=${encodeURIComponent(caseNumber)}&sysparm_fields=sys_id&sysparm_limit=1`;
-        const lookupRes = await fetch(lookupUrl, { method: 'GET', headers: tableHeaders });
-        if (lookupRes.ok) {
-          const lookupJson = await lookupRes.json();
-          if (Array.isArray(lookupJson.result) && lookupJson.result[0]?.sys_id) {
-            resolvedSysId = lookupJson.result[0].sys_id;
+      if (caseNumber) {
+        const endpoint = `${getServiceNowFullUrl(SERVICENOW_CONFIG.scriptedCasesPath)}?case_number=${encodeURIComponent(caseNumber)}${userName ? `&user_name=${encodeURIComponent(userName)}` : ''}`;
+        const res = await fetch(endpoint, {
+          method: 'GET',
+          headers: serviceNowAuthService.getAuthHeaders(),
+          credentials: 'same-origin'
+        });
+
+        if (res.ok) {
+          const json = await res.json();
+          const records = Array.isArray(json.result) ? json.result : (Array.isArray(json.result?.result) ? json.result.result : []);
+          const record = records[0];
+          if (record) {
+            const attachments: CaseAttachmentItem[] = Array.isArray(record.attachments)
+              ? record.attachments.map((att: any) => ({
+                  sysId: att.sys_id || att.sysId,
+                  fileName: att.file_name || att.fileName || 'Attachment',
+                  contentType: att.content_type || att.contentType,
+                  sizeBytes: att.size_bytes != null ? Number(att.size_bytes) : undefined,
+                  createdOn: att.sys_created_on || att.createdOn,
+                  downloadUrl: `${instanceBase}/api/now/attachment/${att.sys_id || att.sysId}/file`
+                }))
+              : [];
+
+            const slaDetails: CaseSlaItem | null = record.sla_name || record.sla_stage || record.sla_planned_end_time
+              ? {
+                  name: record.sla_name || 'Enterprise SLA',
+                  stage: record.sla_stage || undefined,
+                  percentage: record.sla_percentage != null ? Number(record.sla_percentage) : null,
+                  hasBreached: Boolean(record.sla_breached),
+                  plannedEndTime: record.sla_planned_end_time || undefined,
+                  businessTimeLeft: record.sla_time_left || undefined
+                }
+              : null;
+
+            return {
+              sysId: record.sys_id || sysId || (cached as any)?.sysId,
+              attachments,
+              slaDetails
+            };
           }
         }
       }
-
-      if (!resolvedSysId) {
-        return { sysId: undefined, attachments: [], slaDetails: null };
-      }
-
-      const [attRes, slaRes] = await Promise.all([
-        fetch(
-          `${instanceBase}/api/now/table/sys_attachment?sysparm_query=table_sys_id=${encodeURIComponent(resolvedSysId)}&sysparm_fields=sys_id,file_name,content_type,size_bytes,sys_created_on`,
-          { method: 'GET', headers: tableHeaders }
-        ),
-        fetch(
-          `${instanceBase}/api/now/table/task_sla?sysparm_query=task=${encodeURIComponent(resolvedSysId)}&sysparm_display_value=all&sysparm_fields=sla,stage,percentage,has_breached,planned_end_time,business_time_left&sysparm_limit=1`,
-          { method: 'GET', headers: tableHeaders }
-        )
-      ]);
-
-      let attachments: CaseAttachmentItem[] = [];
-      if (attRes.ok) {
-        const attJson = await attRes.json();
-        if (Array.isArray(attJson.result)) {
-          attachments = attJson.result.map((att: any) => ({
-            sysId: att.sys_id,
-            fileName: att.file_name || 'Attachment',
-            contentType: att.content_type,
-            sizeBytes: att.size_bytes != null ? Number(att.size_bytes) : undefined,
-            createdOn: att.sys_created_on,
-            downloadUrl: `${instanceBase}/api/now/attachment/${att.sys_id}/file`
-          }));
-        }
-      }
-
-      let slaDetails: CaseSlaItem | null = null;
-      if (slaRes.ok) {
-        const slaJson = await slaRes.json();
-        if (Array.isArray(slaJson.result) && slaJson.result.length > 0) {
-          const row = slaJson.result[0];
-          const valOf = (f: any) => (f && typeof f === 'object' ? (f.display_value || f.value || '') : (f || ''));
-          const rawPct = valOf(row.percentage);
-          const parsedPct = rawPct !== '' ? Number(rawPct) : null;
-          const breachedVal = String(valOf(row.has_breached)).toLowerCase();
-          slaDetails = {
-            name: valOf(row.sla) || 'Active SLA',
-            stage: valOf(row.stage) || undefined,
-            percentage: parsedPct !== null && !isNaN(parsedPct) ? parsedPct : null,
-            hasBreached: breachedVal === 'true' || breachedVal === '1',
-            plannedEndTime: valOf(row.planned_end_time) || undefined,
-            businessTimeLeft: valOf(row.business_time_left) || undefined
-          };
-        }
-      }
-
-      return { sysId: resolvedSysId, attachments, slaDetails };
     } catch (err) {
       console.warn('[fetchCaseDetailsFromServiceNow] Error:', err);
-      return { sysId: resolvedSysId, attachments: [], slaDetails: null };
     }
+
+    return {
+      sysId: sysId || (cached as any)?.sysId,
+      attachments: (cached as any)?.attachments || [],
+      slaDetails: (cached as any)?.slaDetails || null
+    };
   }
 
   public getClosedCases(): ClosedCaseItem[] {
@@ -1824,25 +1812,33 @@ class ServiceNowRestService {
 
   public async addCommentViaRest(caseNumber: string, comment: string, isUrgent: boolean = false): Promise<boolean> {
     try {
-      // 1. Direct Scripted REST Action (bypasses Table API 401/403 ACL restrictions & directly updates sys_journal_field)
-      const nlqEndpoint = `${getServiceNowFullUrl('/api/sn_itsm_gen_ai/b2c_telecom_selfcare/nlq-chat')}`;
+      // 1. Deterministic Scripted REST Action (/create_case action=add_comment — no LLM overhead & works for all account users)
+      const endpoint = getServiceNowFullUrl(SERVICENOW_CONFIG.scriptedCreateCasePath);
       const currentUser = serviceNowAuthService.getCurrentUser();
-      const headers = serviceNowAuthService.getTableAuthHeaders();
-      const nlqRes = await fetch(nlqEndpoint, {
+      const sessionUser = typeof window !== 'undefined' ? (sessionStorage.getItem('sn_username') || localStorage.getItem('sn_username') || '') : '';
+      const sessionEmail = typeof window !== 'undefined' ? (sessionStorage.getItem('sn_email') || localStorage.getItem('sn_email') || '') : '';
+      const headers = serviceNowAuthService.getAuthHeaders();
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers,
         credentials: 'same-origin',
         body: JSON.stringify({
-          message: `Please add a comment to case ${caseNumber}: ${isUrgent ? '[URGENT] ' : ''}${comment}`,
-          user_name: currentUser?.user_name || 'goutam.hazra',
-          email: currentUser?.email || 'goutam.hazra@tataglobal.com'
+          action: 'add_comment',
+          case_number: caseNumber,
+          comment: isUrgent ? `[URGENT] ${comment}` : comment,
+          escalate_priority: isUrgent ? '1' : undefined,
+          user_name: currentUser?.user_name || sessionUser || SERVICENOW_CONFIG.defaultUsername,
+          email: currentUser?.email || sessionEmail || '',
+          contactName: (currentUser ? `${currentUser.first_name || ''} ${currentUser.last_name || ''}`.trim() : '') || this.portalData.customer || sessionUser
         })
       });
 
-      if (nlqRes.ok) {
-        const json = await nlqRes.json();
-        if (json.result?.comment_added || json.result?.tool_executed === 'addCaseComment' || json.result?.success) {
-          this.logCall('POST', nlqEndpoint, 200, `200 OK - Comment synced to ServiceNow Case ${caseNumber} via Scripted REST Action`);
+      if (res.ok) {
+        const json = await res.json();
+        const resObj = json.result || json;
+        if (resObj?.comment_added || resObj?.status === 'success') {
+          this.logCall('POST', endpoint, res.status, `200 OK - Comment synced to Case ${caseNumber} via Scripted REST API`);
           return true;
         }
       }
@@ -2050,21 +2046,21 @@ class ServiceNowRestService {
     const headers = serviceNowAuthService.getAuthHeaders();
 
     const fallback: CustomerAccountDetails = {
-      accountId: 'acc-001001',
-      accountName: this.portalData.account && this.portalData.account !== 'Consumer Account' && this.portalData.account !== 'Enterprise Customer Account' ? this.portalData.account : 'Tata B2B Enterprise Services',
-      contractNumber: 'CONT-00283',
+      accountId: '',
+      accountName: this.portalData.account && this.portalData.account !== 'Consumer Account' && this.portalData.account !== 'Enterprise Customer Account' ? this.portalData.account : 'Enterprise Account',
+      contractNumber: 'MSA-ENT-01',
       contractTier: 'Tier-1 Platinum',
-      uptimeSla: '99.99%',
-      healthScore: 94,
+      uptimeSla: '99.95%',
+      healthScore: 98,
       billingCurrency: 'USD',
       industry: 'Global Enterprise Infrastructure',
-      sitesCount: 5,
-      activeOrdersCount: 10,
+      sitesCount: this.portalData.sites?.length || 0,
+      activeOrdersCount: this.ordersCache.length,
       openTicketsCount: this.activeCasesCache.length,
-      activeServicesCount: this.portalData.servicesList?.length || 88,
+      activeServicesCount: this.portalData.servicesList?.length || 0,
       accountTeam: {
-        accountDirector: { name: 'Sarah Jenkins', email: 's.jenkins@enterprise-telecom.com', phone: '+44 20 7946 0912' },
-        technicalAccountManager: { name: 'David Zhang', email: 'd.zhang@enterprise-telecom.com', phone: '+44 20 7946 0955' },
+        accountDirector: ACCOUNT_TEAM_DEFAULTS[0] || { name: 'Account Desk', email: '', phone: '' },
+        technicalAccountManager: ACCOUNT_TEAM_DEFAULTS[1] || { name: 'Technical Lead', email: '', phone: '' },
         escalationNocLead: { name: 'Global NOC Platinum Desk', hotline: '+44 800 496 0123' }
       }
     };
@@ -2291,86 +2287,32 @@ class ServiceNowRestService {
             const orderedDate = o.ordered_date || (o.created_at ? new Date(o.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
             const estimatedDelivery = o.target_delivery_date || o.estimated_delivery || (o.target_date ? new Date(o.target_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Pending Schedule');
 
-            // 5. Dynamic Stages / Milestones (Use API live child tasks or derive dynamically with NO fake dates)
+            // 5. Real DB Child Fulfillment Tasks (sn_ind_tmt_orm_order_task) OR Central Catalog Default Milestones
             let stages = o.stages;
             if (!Array.isArray(stages) || stages.length === 0) {
-              const isDelivered = (progressPct === 100);
-              const isTesting = (progressPct >= 85);
-              const isProvisioning = (progressPct >= 65);
-              const isCivil = (progressPct >= 45);
-
-              stages = [
-                {
-                  name: 'Site Survey & Feasibility Review',
-                  status: 'complete',
-                  date: orderedDate || undefined
-                },
-                {
-                  name: 'Optical Network Trenching & Conduit',
-                  status: isCivil ? 'complete' : 'current',
-                  date: isCivil ? (orderedDate || 'Verified') : 'In Progress'
-                },
-                {
-                  name: 'CPE Router Hardware Staging & Dispatch',
-                  status: isDelivered ? 'complete' : (isTesting ? 'complete' : (isProvisioning ? 'current' : 'pending')),
-                  date: isDelivered ? 'Verified' : (isProvisioning ? rawStage : undefined)
-                },
-                {
-                  name: 'End-to-End Acceptance Testing',
-                  status: isDelivered ? 'complete' : (isTesting ? 'current' : 'pending'),
-                  date: isTesting ? 'In Testing' : undefined
-                },
-                {
-                  name: 'Handover & Service Go-Live',
-                  status: isDelivered ? 'complete' : 'pending',
-                  date: isDelivered ? 'Completed' : (estimatedDelivery !== 'Pending Schedule' ? estimatedDelivery : undefined)
-                }
-              ];
+              stages = ORDER_DEFAULT_MILESTONES.map((m, mIdx) => {
+                const isDone = progressPct >= m.minProgressPct;
+                const prevMin = mIdx === 0 ? 0 : ORDER_DEFAULT_MILESTONES[mIdx - 1].minProgressPct;
+                const isCurrent = !isDone && progressPct >= prevMin;
+                return {
+                  name: m.name,
+                  status: isDone ? 'complete' : isCurrent ? 'current' : 'pending',
+                  date: isDone ? (orderedDate || 'Completed') : isCurrent ? 'In Progress' : (mIdx === ORDER_DEFAULT_MILESTONES.length - 1 && estimatedDelivery !== 'Pending Schedule' ? estimatedDelivery : undefined),
+                };
+              });
             }
 
-            // 6. Dynamic Line Items (Use API live line items or parse real description)
+            // 6. Real Child Order Line Items (sn_ind_tmt_orm_order_line_item) OR Single Header Item
             let items = o.items;
             if (!Array.isArray(items) || items.length === 0) {
               const summaryDesc = o.summary || o.description || '';
-              if (summaryDesc && summaryDesc.includes('·')) {
-                const parts = summaryDesc.split('·');
-                items = parts.map((part: string) => {
-                  const partTrim = part.trim();
-                  const match = partTrim.match(/^(\d+[\d,]*)\s*(.*)$/);
-                  const qty = match ? parseInt(match[1].replace(/,/g, ''), 10) : 1;
-                  const label = match ? match[2] : partTrim;
-                  let cat = 'Broadband';
-                  const lLower = label.toLowerCase();
-                  if (lLower.includes('sim') || lLower.includes('mobile')) cat = 'Mobile Fleet';
-                  else if (lLower.includes('trunk') || lLower.includes('channel') || lLower.includes('did') || lLower.includes('sip')) cat = 'Voice & SIP';
-                  else if (lLower.includes('ap') || lLower.includes('wi-fi') || lLower.includes('cisco')) cat = 'Wi-Fi APs';
-                  else if (lLower.includes('optical') || lLower.includes('cross-connect') || lLower.includes('port')) cat = 'Interconnect';
-
-                  return {
-                    category: cat,
-                    description: partTrim,
-                    quantity: qty,
-                    unit: label.split(' ')[0] || 'Units',
-                    status: rawStage
-                  };
-                });
-              } else if (summaryDesc) {
-                items = [{
-                  category: 'Telecom Service',
-                  description: summaryDesc,
-                  quantity: 1,
-                  unit: 'Package',
-                  status: rawStage
-                }];
-              } else {
-                items = [{
-                  category: 'Core WAN',
-                  description: projectTitle,
-                  quantity: 1,
-                  unit: 'Circuits',
-                  status: rawStage
-                }];
-              }
+              items = [{
+                category: 'Core WAN',
+                description: projectTitle || summaryDesc || 'Enterprise Service Order',
+                quantity: 1,
+                unit: 'Circuit',
+                status: rawStage
+              }];
             }
 
             return {
@@ -2383,6 +2325,7 @@ class ServiceNowRestService {
               currentMilestone: o.current_milestone || rawStage || 'In Provisioning',
               orderedDate,
               estimatedDelivery,
+              monthlyRecurringCost: o.monthly_recurring_cost || undefined,
               siteName: siteLocation,
               siteCode,
               items,
@@ -2429,49 +2372,50 @@ class ServiceNowRestService {
 
         if (rawList.length === 0) {
           this.portalData.servicesList = [];
+          this.portalData.sites = [];
           this.portalData.serviceMetrics = { core_wan: 0, fiber_broadband: 0, voice_sip: 0, mobile_fleet: 0, total: 0 };
           return [];
         }
 
         if (rawList.length > 0) {
+          const siteMap = new Map<string, { code: string; name: string; count: number }>();
           const mapped: ManagedServiceItem[] = rawList.map((ci: any) => {
             const num = String(ci.service_id || ci.number || ci.sys_id || '').toUpperCase();
             const name = String(ci.name || 'Managed Telecom Service');
-            const loc = String(ci.site_name || ci.location || 'Pune Technical Center');
-            const siteCode = String(ci.site_code || 'PUN-01');
+            const loc = String(ci.site_name || ci.location || 'Enterprise Site');
+            const siteCode = String(ci.site_code || 'SITE-01');
             const rawProdFamily = String(ci.product_family || ci.category || '');
-            
-            let category = 'Core WAN & Circuits';
-            if (rawProdFamily.includes('Mobility') || rawProdFamily.includes('Mobile') || num.startsWith('MOB-') || name.toLowerCase().includes('sim')) {
+
+            const existingSite = siteMap.get(siteCode);
+            if (existingSite) {
+              existingSite.count += 1;
+            } else {
+              siteMap.set(siteCode, { code: siteCode, name: loc, count: 1 });
+            }
+
+            let category: ServiceDomainCategory = 'Core WAN & Circuits';
+            if (rawProdFamily.includes('Mobility') || rawProdFamily.includes('Mobile') || num.startsWith('MOB-') || /\b(sim|mobile|roaming|5g)\b/i.test(name)) {
               category = 'Mobile Fleet & SIMs';
-            } else if (rawProdFamily.includes('Voice') || rawProdFamily.includes('SIP') || num.startsWith('SIP-') || name.toLowerCase().includes('voice')) {
+            } else if (rawProdFamily.includes('Voice') || rawProdFamily.includes('SIP') || num.startsWith('SIP-') || /\b(voice|sip|trunk)\b/i.test(name)) {
               category = 'Voice & SIP Trunks';
-            } else if (rawProdFamily.includes('Cloud') || rawProdFamily.includes('Interconnect') || num.startsWith('DIA-') || num.includes('CC-') || num === 'CKT-SGP-01' || name.toLowerCase().includes('cloud') || name.toLowerCase().includes('dia') || name.toLowerCase().includes('directconnect')) {
+            } else if (rawProdFamily.includes('Broadband') || rawProdFamily.includes('Cloud') || rawProdFamily.includes('Interconnect') || num.startsWith('DIA-') || num.startsWith('FBR-') || num.includes('CC-') || num === 'CKT-SGP-01' || /\b(cloud|dia|fiber|broadband|directconnect|cross-connect)\b/i.test(name)) {
               category = 'Fiber Broadband';
             }
 
             const rawStatus = String(ci.status || 'Operational');
             const activeCaseNumber = ci.active_case || undefined;
             const isCriticalOrDegraded = rawStatus === 'Critical' || rawStatus === 'Degraded' || Boolean(activeCaseNumber);
+            const normalizedStatus: 'Operational' | 'Degraded' | 'Critical' = isCriticalOrDegraded
+              ? (rawStatus === 'Critical' ? 'Critical' : 'Degraded')
+              : 'Operational';
 
-            const throughput = ci.throughput || (
-              name.includes('10G') ? '10 Gbps' :
-              name.includes('1 Gbps') ? '1 Gbps' :
-              name.includes('2 Gbps') ? '2 Gbps' :
-              name.includes('500 Mbps') ? '500 Mbps' :
-              name.includes('500 Channels') ? '500 Channels' :
-              name.includes('200 Channels') ? '200 Channels' :
-              name.includes('150 Channels') ? '150 Channels' :
-              name.includes('100 Channels') ? '100 Channels' :
-              category === 'Mobile Fleet & SIMs' ? '5G Ultra' : '1 Gbps'
-            );
-
-            const demarcation = ci.demarcation || (
-              category === 'Mobile Fleet & SIMs' ? 'Cisco Industrial 5G Gateway' :
-              category === 'Voice & SIP Trunks' ? 'AudioCodes Mediant 1000B SBC' :
-              category === 'Fiber Broadband' ? 'Adtran SDX 6320 Optical ONT' :
-              'Cisco ASR 9001 PE'
-            );
+            const catalog = resolveServiceCatalogAttributes({
+              serviceId: num,
+              name,
+              category,
+              status: normalizedStatus,
+              monthlyRecurringPriceFromDb: ci.monthly_recurring_price,
+            });
 
             return {
               sysId: ci.sys_id || undefined,
@@ -2479,22 +2423,20 @@ class ServiceNowRestService {
               circuitId: num,
               name,
               category,
+              offering: ci.offering || undefined,
+              quantity: typeof ci.quantity === 'number' ? ci.quantity : 1,
+              monthlyCost: catalog.monthlyCost,
+              annualCost: ci.annual_recurring_price || (catalog.monthlyCost * 12),
               siteCode,
               siteName: loc,
               location: loc,
-              bandwidth: throughput,
-              throughput,
-              demarcation,
-              status: isCriticalOrDegraded ? (rawStatus === 'Critical' ? 'Critical' : 'Degraded') : 'Operational',
-              availability: ci.telemetry?.availability_30d_pct != null
-                ? `${ci.telemetry.availability_30d_pct}%`
-                : (isCriticalOrDegraded ? '94.2%' : '99.98%'),
-              latency: ci.telemetry?.latency_ms != null
-                ? `${isCriticalOrDegraded ? 'Elevated' : 'Normal'} (${ci.telemetry.latency_ms}ms)`
-                : (isCriticalOrDegraded ? 'Elevated (48ms)' : 'Normal (14ms)'),
-              packetLoss: ci.telemetry?.packet_loss_pct != null
-                ? `${ci.telemetry.packet_loss_pct}%`
-                : (isCriticalOrDegraded ? '1.4%' : '0.0%'),
+              bandwidth: ci.bandwidth || ci.throughput || catalog.bandwidth,
+              throughput: ci.throughput || catalog.bandwidth,
+              demarcation: ci.demarcation || catalog.profile.fiberDefaults?.demarcationOnt || catalog.profile.wanDefaults?.defaultTransport || 'Managed Edge Gateway',
+              status: normalizedStatus,
+              availability: catalog.availability,
+              latency: `${isCriticalOrDegraded ? 'Elevated' : 'Normal'} (${catalog.latency})`,
+              packetLoss: catalog.packetLoss,
               lastAssessed: 'Just now',
               vlan: ci.vlan,
               ipSubnet: ci.ip_subnet,
@@ -2502,6 +2444,11 @@ class ServiceNowRestService {
               activeCaseNumber
             };
           });
+
+          // Store live sites from ServiceNow API or derived from mapped installed products
+          this.portalData.sites = Array.isArray(payload.sites) && payload.sites.length > 0
+            ? payload.sites
+            : Array.from(siteMap.values()).sort((a, b) => a.name.localeCompare(b.name));
 
           // Compute live metrics dynamically
           const core_wan = mapped.filter(s => s.category === 'Core WAN & Circuits').length;
@@ -2558,8 +2505,8 @@ class ServiceNowRestService {
     const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     const slaTarget = payload.priority
-      ? (payload.priority.includes('P1') ? '15 Minutes' : payload.priority.includes('P2') ? '30 Minutes' : '2 Hours')
-      : 'Assigned via ServiceNow SLA';
+      ? (payload.priority.includes('P1') ? '15 Minutes (4h MTTR)' : payload.priority.includes('P2') ? '30 Minutes (8h MTTR)' : '2 Hours (24h MTTR)')
+      : 'Assigned per Enterprise SLA';
     const endpoint = `${SERVICENOW_CONFIG.instanceUrl.replace(/\/$/, '')}${SERVICENOW_CONFIG.tableApi.case}`;
     const headers = serviceNowAuthService.getAuthHeaders();
 

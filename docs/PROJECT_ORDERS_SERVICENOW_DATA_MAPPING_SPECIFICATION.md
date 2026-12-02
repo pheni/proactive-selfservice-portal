@@ -1,164 +1,55 @@
-# Customer Project Orders: ServiceNow Data Architecture & End-to-End Implementation Specification
+# Customer Project Orders — ServiceNow Data Architecture & End-to-End Implementation Specification
 
-## Executive Summary
-This document provides a comprehensive technical reference for the **Customer Project Orders** page in the Tata B2B Customer Care Self-Service Portal. It details the exact data architecture, table relationships, Scripted REST API enhancements, milestone/task fulfillment modeling, and client ingestion logic connecting the portal to ServiceNow.
+**Document Control:**
+- **Document Version:** 3.0.0 (Real Child Line Items + Fulfillment Tasks Architecture)
+- **Target Instance:** `https://tataamericaintlcorpdemo3.service-now.com`
+- **Backend Endpoint:** `GET /api/taair/b2b_auth_api/orders` ([`servicenow_orders_operation.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/servicenow_orders_operation.js))
+- **Frontend Component:** [`src/components/Pages/OrdersPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/OrdersPage.tsx)
+- **Fallback Config:** `ORDER_DEFAULT_MILESTONES` in [`src/config/telecomCatalog.config.ts`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/config/telecomCatalog.config.ts)
 
 ---
 
 ## 1. Enterprise Telecom Order Lifecycle Architecture
 
-In enterprise telecommunications and ServiceNow Order Management for Telecommunications (OMT), an order progresses through structured fulfillment stages represented across three distinct layers:
+The Orders endpoint (`Get Orders`) resolves caller identity across **`sys_user.company`** and **`customer_contact.account`** (supporting `goutam.hazra`, `anish.kutti`, and all account users), performs **zero GET-time DB writes**, and queries three OOB TSM tables:
 
 ```mermaid
 flowchart TD
-    A["Customer Order Header\n(sn_ind_tmt_orm_order / customer_order)\nORD-2026-9921"] --> B["Order Line Items\n(sn_ind_tmt_orm_order_line_item)\n250 SIMs · 50 Broadband · 20 Trunks"]
-    A --> C["Fulfillment Tasks & Milestones\n(sn_ind_tmt_orm_order_task / task)\nSteps 1 to 5"]
-    
-    subgraph Milestones ["Dynamic Milestones"]
-        C1["Step 1: Site Survey & Feasibility"]
-        C2["Step 2: Optical Trenching & Civil Works"]
-        C3["Step 3: Hardware Dispatch & Staging"]
-        C4["Step 4: Acceptance & Throughput Testing"]
-        C5["Step 5: Handover & Service Go-Live"]
-        C1 --> C2 --> C3 --> C4 --> C5
-    end
-    
-    C --> C1
+    A["Order Header\nsn_ind_tmt_orm_order\n(number, short_description, order_type, status, state, order_date, mrc)"] --> B["Order Line Items\nsn_ind_tmt_orm_order_line_item\n(order = ord.sys_id, short_description, quantity, action, mrc, location, committed_due_date)"]
+    A --> C["Fulfillment Milestone Tasks\nsn_ind_tmt_orm_order_task\n(customer_order = ord.sys_id, short_description, state, closed_at)"]
+    B & C -->|"Returned via GET /orders"| D["OrdersPage.tsx + Now Assist getOrders Tool"]
+    E["telecomCatalog.config.ts\nORDER_DEFAULT_MILESTONES"] -.->|"Used cleanly only when 0 child order_task rows exist"| D
 ```
 
 ---
 
-## 2. Table-to-Field Mapping Matrix
+## 2. OOB Table-to-Field Mapping Matrix
 
-### 2.1 Order Header (`sn_ind_tmt_orm_order` / `customer_order`)
+### 2.1 Order Header (`sn_ind_tmt_orm_order`)
 
-| Portal Field | Database Column | Data Type | Description |
-| :--- | :--- | :--- | :--- |
-| **Order Number** | `order_number` or `number` | String | Unique telecom project order identifier (e.g. `ORD-2026-9921`) |
-| **Project Title** | `product_name` or `short_description` | String | Commercial product bundle or circuit expansion package |
-| **Site Location** | `site_location` | String / Reference | Premises where the circuit or infrastructure is being delivered |
-| **Site Code** | `site_code` (or derived) | String | Standard telecom location identifier (`PUN-01`, `MUM-HQ`, `CHE-01`, `BLR-01`, `SGP-01`) |
-| **Stage** | `stage` | Choice | Current delivery lifecycle state (`Site Survey`, `Provisioning`, `Testing`, `Delivered`) |
-| **Status** | `status` | Choice | Workflow governance status (`Draft`, `In Progress`, `Pending Acceptance`, `Completed`) |
-| **Target Delivery** | `target_delivery_date` | Date / DateTime | Committed customer readiness date (CRD) |
-| **Created On** | `sys_created_on` | DateTime | Timestamp when the order was staged in ServiceNow |
-| **Summary** | `description` | String | Detailed capacity specifications (e.g. `250 Mobile SIM Lines · 50 Broadband Circuits`) |
-| **Monthly Cost** | `monthly_recurring_cost` | Currency / Decimal | Monthly Recurring Charge (MRC) for the active bundle |
-
----
-
-### 2.2 Fulfillment Tasks & Milestones (`sn_ind_tmt_orm_order_task` / `task`)
-
-| Portal Milestone Attribute | Task Database Column | Mapping Logic |
+| Portal Field | Database Column | Notes |
 | :--- | :--- | :--- |
-| **Milestone Name** | `short_description` or `name` | Task title (e.g. `Site Survey & Engineering Review`) |
-| **Step Sequence** | `order` or `order_index` | Integer sequence (`1` to `5`) |
-| **Status** | `state` | `complete` (states 3, 4, 7, closed_complete)<br>`current` (state 2, in_progress)<br>`pending` (state 1, pending) |
-| **Completion Date** | `closed_at` / `expected_start` | Formatted date string (`DD Mon YYYY`) |
+| **Order Number** | `number` | e.g., `ORD-2026-9921` |
+| **Project Title** | `short_description` | Order bundle / circuit title |
+| **Order Type** | `order_type` | Direct OOB value or classified (`Macro Rollout`, `Bandwidth Upgrade`, `MACD Change`, `New Installation`) |
+| **Status** | `status` / `state` | Normalized to `Completed`, `Pending Acceptance`, or `In Progress` |
+| **Ordered Date** | `order_date` (fallback `sys_created_on`) | Formatted in UI |
+| **Monthly Recurring Cost (`MRC`)** | `mrc` / `total_monthly_recurring_price` | Falls back to sum of `sn_ind_tmt_orm_order_line_item` MRC; displays `$X/mo` in `OrdersPage.tsx` when present |
 
----
+### 2.2 Child Line Items (`sn_ind_tmt_orm_order_line_item`)
 
-### 2.3 Order Line Items (`sn_ind_tmt_orm_order_line_item`)
+Queried via `liGr.addQuery('order', orderId)`:
+- `short_description` / `offering.display_value` → Line item description
+- `quantity`, `action` → Units & MACD/add action
+- `mrc` / `monthly_recurring_price` / `unit_price` → Line MRC
+- `location` (`cmn_location`) → Real delivery site name & `correlation_id`
+- `committed_due_date` → Real Estimated Ready / target delivery date
+- *Note:* If a brand-new order has 0 child line items in ServiceNow yet, `/orders` emits a clean single header item fallback so the card renders cleanly; running [`docs/scripts/seed_phase1_servicenow_data.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/docs/scripts/seed_phase1_servicenow_data.js) as `admin` populates real `sn_ind_tmt_orm_order_line_item` rows for all 10 existing Tata B2B orders.
 
-| Portal Item Attribute | Line Item Column | Mapping Logic |
-| :--- | :--- | :--- |
-| **Category** | `product_family` or `category` | `Broadband`, `Mobile Fleet`, `Voice & SIP`, `Interconnect`, `Wi-Fi APs` |
-| **Description** | `short_description` or `product` | Component description (e.g. `50 Broadband Circuits`) |
-| **Quantity** | `quantity` | Integer quantity |
-| **Unit** | `u_unit` / derived | `Circuits`, `SIMs`, `Trunks`, `Access Points`, `Cross-Connects` |
-| **Fulfillment Status** | `stage` | `Provisioning`, `Testing`, `Delivered` |
+### 2.3 Child Fulfillment Tasks (`sn_ind_tmt_orm_order_task`)
 
----
-
-## 3. Scripted REST API Specification
-
-### Endpoint: `GET /api/taair/b2b_auth_api/orders`
-
-#### Parameters:
-- `user_name` (optional): Username for context resolution (defaults to authenticated session or `goutam.hazra`).
-
-#### Response Structure:
-```json
-{
-  "result": [
-    {
-      "sys_id": "061c4c012b409b1016f8f0aef291bf83",
-      "order_number": "ORD-2026-9921",
-      "product_name": "Global Enterprise SD-WAN & 5G Mobility Transformation Bundle",
-      "order_type": "Macro Rollout",
-      "site_location": "Chennai Technology Park",
-      "site_code": "CHE-01",
-      "stage": "Provisioning",
-      "status": "In Progress",
-      "progress_pct": 68,
-      "summary": "250 Mobile SIM Lines · 50 Broadband Circuits · 20 Voice Trunks",
-      "target_delivery_date": "2026-10-29",
-      "created_at": "2026-10-15 08:30:00",
-      "monthly_recurring_cost": 14200,
-      "items": [
-        {
-          "category": "Mobile Fleet",
-          "description": "250 Mobile SIM Lines",
-          "quantity": 250,
-          "unit": "SIMs",
-          "status": "Provisioning"
-        },
-        {
-          "category": "Broadband",
-          "description": "50 Broadband Circuits",
-          "quantity": 50,
-          "unit": "Circuits",
-          "status": "Provisioning"
-        },
-        {
-          "category": "Voice & SIP",
-          "description": "20 Voice Trunks",
-          "quantity": 20,
-          "unit": "Trunks",
-          "status": "Provisioning"
-        }
-      ],
-      "stages": [
-        {
-          "name": "Site Survey & Engineering Review",
-          "status": "complete",
-          "date": "15 Oct 2026"
-        },
-        {
-          "name": "Optical Network Trenching & Feasibility",
-          "status": "complete",
-          "date": "15 Oct 2026"
-        },
-        {
-          "name": "CPE Router Hardware Dispatch & Staging",
-          "status": "current",
-          "date": "Provisioning"
-        },
-        {
-          "name": "End-to-End Acceptance Testing",
-          "status": "pending"
-        },
-        {
-          "name": "Handover & Service Go-Live",
-          "status": "pending",
-          "date": "2026-10-29"
-        }
-      ],
-      "_source": "database"
-    }
-  ],
-  "_source": "database"
-}
-```
-
----
-
-## 4. Frontend Resilience & Dual-Mode Processing
-
-The client service in `src/services/servicenowApi.ts` implements defensive ingestion:
-1. **Direct Ingestion:** When the enhanced REST API returns `stages` and `items`, the client binds to them directly without modification.
-2. **Dynamic Client Fallback (Zero Mock):**
-   - If `stages` are not yet populated on older database records, the frontend derives the 5-step milestone sequence dynamically from `sys_created_on` and `target_delivery_date`.
-   - **All hardcoded fake dates (`12 Oct 2026`, `18 Oct 2026`) have been permanently purged.**
-   - Site code is dynamically resolved from the order's actual site location.
-   - Package items are dynamically parsed from the order's real specification description.
+Queried via `otGr.addQuery('customer_order', orderId)`:
+- `short_description` → Milestone label
+- `state` → `'3'` / `'7'` (`complete`), `'2'` (`current`), `'1'` (`pending`)
+- `closed_at` / `sys_updated_on` → Real completion date
+- Backend computes real `progress_pct` and `stage` (`activeTaskName`) from child tasks. If 0 tasks exist yet, `servicenowApi.ts` maps `ORDER_DEFAULT_MILESTONES` from `telecomCatalog.config.ts`.

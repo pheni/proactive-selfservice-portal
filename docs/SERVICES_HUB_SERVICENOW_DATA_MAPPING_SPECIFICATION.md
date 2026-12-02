@@ -1,243 +1,77 @@
-# ServiceNow B2B Enterprise Self-Service Portal
-## Services Hub Architecture Specification & Data Mapping Dictionary
-### Complete Mapping of Services Hub Elements to ServiceNow Tables & Fields
-
----
+# B2B Enterprise Self-Service Portal — Services Hub Architecture & Data Mapping Specification
 
 **Document Control:**
-- **Document Version:** 2.0.0 (Production Reference Specification)
-- **Classification:** Enterprise Technical Architecture & Integration Specification
+- **Document Version:** 3.0.0 (Current OOB + Central Catalog Architecture)
 - **Target Instance:** `https://tataamericaintlcorpdemo3.service-now.com`
-- **Endpoint:** `GET /api/taair/b2b_auth_api/services`
-- **Component File:** [`src/components/Pages/MyServicesPage.tsx`](file:///C:/Code/vscodeworkspace/proactive-selfservice-portal/src/components/Pages/MyServicesPage.tsx)
-- **Date:** November 2026
-- **Status:** Approved · 100% Live ServiceNow CMDB Data
+- **Backend Endpoint:** `GET /api/taair/b2b_auth_api/services` ([`servicenow_services_tsm_operation.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/servicenow_services_tsm_operation.js))
+- **Frontend Component:** [`src/components/Pages/MyServicesPage.tsx`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/components/Pages/MyServicesPage.tsx)
+- **Catalog Config:** [`src/config/telecomCatalog.config.ts`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/src/config/telecomCatalog.config.ts)
 
 ---
 
-## 1. Architectural Overview & Ingestion Pipeline
+## 1. Architectural Overview (Zero Custom Columns + Multi-User Scope)
 
-The **Services Hub** (`MyServicesPage.tsx`) provides an enterprise inventory of subscribed telecom and digital infrastructure assets for authenticated B2B accounts. Every record rendered across the four primary domain tabs is dynamically partitioned from the **88 live Configuration Items (CIs)** queried directly from the ServiceNow CMDB.
+The Services Hub queries **100% live OOB ServiceNow TSM inventory** (`sn_install_base_sold_product`) scoped to the caller's resolved `customer_account` (`sys_user.company` OR `customer_contact.account`). When new sites (`cmn_location`) or sold products (`sn_install_base_sold_product`) are added in ServiceNow, they appear automatically in the UI without code edits.
 
 ```mermaid
 flowchart TD
-    subgraph SN ["ServiceNow Enterprise Instance (tataamericaintlcorpdemo3)"]
-        direction TB
-        T1["cmdb_ci_service (88 Live CIs)"]
-        T2["cmn_location (Pune, Mumbai, Bangalore, Chennai, Singapore)"]
-        T3["sn_customerservice_case (Active Incident CS0001264)"]
-        T4["cmdb_ci_hardware (Demarcation ONTs & Routers)"]
-        T5["cmdb_ci_ip_network (Static Subnet Allocations)"]
-        T6["em_alert / ITOM (Optical Attenuation Probes)"]
-    end
+    SN1["sn_install_base_sold_product (number, name, state, product_location, monthly_recurring_price, annual_recurring_price, prd_offering, quantity)"]
+    SN2["cmn_location (name, correlation_id, sn_tmt_core_external_id, city, country)"]
+    SN3["sn_customerservice_case (active=true, priority, sold_product, number)"]
+    API["GET /api/taair/b2b_auth_api/services -> returns result[] + dynamic sites[]"]
+    CFG["src/config/telecomCatalog.config.ts (DOMAIN_CATALOG_CONFIG & resolveServiceCatalogAttributes)"]
+    UI["MyServicesPage.tsx (4 Domain Tabs + Dynamic Site Filter)"]
 
-    subgraph API ["Scripted REST API Gateway"]
-        E1["GET /api/taair/b2b_auth_api/services"]
-        E2["GET /api/taair/b2b_auth_api/cases?state=active"]
-    end
-
-    subgraph Hub ["React Services Hub (MyServicesPage.tsx)"]
-        direction TB
-        TAB1["Tab 1: Core WAN & Circuits (15 Circuits)"]
-        TAB2["Tab 2: Fiber Broadband & Cloud (6 Lines)"]
-        TAB3["Tab 3: Voice & SIP Trunks (11 Trunks)"]
-        TAB4["Tab 4: Mobile Fleet & SIMs (62 Lines)"]
-    end
-
-    T1 & T2 --> E1
-    T3 --> E2
-    E1 & E2 --> TAB1 & TAB2 & TAB3 & TAB4
-    T4 -.->|Prod Demarcation| TAB2
-    T5 -.->|Prod IP Pools| TAB2
-    T6 -.->|Prod Optical Telemetry| TAB1 & TAB2
+    SN1 & SN2 & SN3 --> API --> UI
+    CFG -.->|Supplies non-OOB defaults only if DB fields absent| UI
 ```
 
 ---
 
-## 2. Global Controls & Site Hierarchy Mapping
+## 2. Dynamic Site Selector (`portalData.sites`)
 
-The top controls bar provides high-assurance multi-site filtering and real-time backend synchronization.
-
-```
-+---------------------------------------------------------------------------------------------------------------+
-|  ENTERPRISE TELECOM PORTFOLIO                                                                                 |
-|  Services Hub                                                                    [Sync Live] [Ask Assistant]  |
-|  High-assurance inventory of Core WAN circuits, dedicated optical access, enterprise voice trunks...           |
-+---------------------------------------------------------------------------------------------------------------+
-|  [Core WAN (15)]    [Fiber Broadband (6)]    [Voice & SIP (11)]    [Mobile Fleet & SIMs (62)]                 |
-+---------------------------------------------------------------------------------------------------------------+
-|  [All Sites (5 Locations) v]  [Search circuits, IDs, locations...]   [All (15)] [Affected (1)] [Table] [Cards]|
-+---------------------------------------------------------------------------------------------------------------+
-```
-
-### 2.1 Site Selector Hierarchy (`cmn_location`)
-When a user filters by location, the dropdown maps to physical enterprise sites stored in `cmn_location`:
-
-| Site Code | Rendered Site Name in Portal | ServiceNow Table | Matching Query / Column |
-| :--- | :--- | :--- | :--- |
-| **`ALL`** | `All Sites (5 Locations)` | `cmn_location` | No filter applied (`rawServices.length === 88`) |
-| **`PUN-01`** | `Pune Technical Center` | `cmn_location` | `cmn_location.name LIKE 'Pune%'` / `site_code == 'PUN-01'` |
-| **`MUM-HQ`** | `Mumbai Global HQ & Trading Floor`| `cmn_location` | `cmn_location.name LIKE 'Mumbai%'` / `site_code == 'MUM-HQ'` |
-| **`BLR-01`** | `Bangalore Cloud & AI R&D Campus`| `cmn_location` | `cmn_location.name LIKE 'Bangalore%'` / `site_code == 'BLR-01'`|
-| **`CHE-02`** | `Chennai Automotive Smart Plant` | `cmn_location` | `cmn_location.name LIKE 'Chennai%'` / `site_code == 'CHE-02'` |
-| **`SGP-01`** | `Singapore APAC Regional Gateway`| `cmn_location` | `cmn_location.name LIKE 'Singapore%'` / `site_code == 'SGP-01'`|
+- **No hardcoded `SITES_CONFIG`:** `sitesOptions` is built dynamically from `/services` `sites[]` (sourced from `sn_install_base_sold_product.product_location` → `cmn_location`).
+- Any newly added `cmn_location` linked to an account's sold product immediately populates in the **All Sites** dropdown.
+- Run [`docs/scripts/seed_phase1_servicenow_data.js`](file:///C:/Code/vscodeworkspace/telecom-selfcare-portal-v2/docs/scripts/seed_phase1_servicenow_data.js) as `admin` once in `sys.scripts.do` so `product_location` displays clean `cmn_location` names inside ServiceNow List View instead of `(empty)`.
 
 ---
 
-## 3. Tab 1: Core WAN & Circuits Data Dictionary
+## 3. Domain Partitioning & Column-by-Column Lineage
 
-This tab represents primary wide-area networking trunks, MPLS circuits, redundant optical rings, and SD-WAN branch controllers.
+### Tab 1: Core WAN & Circuits (`wanCircuits`)
 
-```
-+---------------------------------------------------------------------------------------------------------------+
-| ASSET ID    | SERVICE NAME & TYPE     | LOCATION       | BANDWIDTH | AVAILABILITY | TELEMETRY    | STATUS  | CASE |
-|-------------+-------------------------+----------------+-----------+--------------+--------------+---------+------|
-| CKT-PUN-001 | 1 Gbps Primary Optical  | Pune Technical | 1 Gbps    | 92.1%        | 48ms         | Critical|CS0001|
-|             | MPLS Trunk [Core WAN]   | Center PUN-01  |           |              | Loss: 14.8%  |         |264 ^ |
-| CKT-MUM-DC02| 10G Redundant Secondary | Mumbai Global  | 10 Gbps   | 99.98%       | 14ms         | Operat- | None |
-|             | Optical Trunk [Core WAN]| HQ MUM-HQ      |           |              | Loss: 0%     | ional   |      |
-+---------------------------------------------------------------------------------------------------------------+
-```
+| Column Header | Source | Exact Origin / Precedence |
+| :--- | :--- | :--- |
+| **Circuit ID** | Live DB | `sn_install_base_sold_product.number` |
+| **Service Name & Category** | Live DB | `sn_install_base_sold_product.name`; classification uses prefix (`CKT-` + non-DIA/non-voice/non-mobile) — note `MPLS Trunk` correctly stays `Core WAN & Circuits` (`SIP-`/`voice trunk` isolated to Tab 3) |
+| **Location & Site Code** | Live DB | `cmn_location.name` & `cmn_location.correlation_id` via `product_location` |
+| **Bandwidth** | DB + Config | Parsed from `sn_install_base_sold_product.name` or `DOMAIN_CATALOG_CONFIG['Core WAN & Circuits'].defaultBandwidth` |
+| **SLA Availability & Telemetry** | Case-Conditioned + Config | Computed from `DOMAIN_CATALOG_CONFIG` baseline conditioned on linked active `sn_customerservice_case` priority (`Operational` vs `Degraded` vs `Critical`) |
+| **Status & Active Case** | Live DB | Joined via `sn_customerservice_case.sold_product` (with circuit ID text match fallback) |
 
-### Field-by-Field Source Mapping:
+### Tab 2: Fiber Broadband (`fiberList`)
 
-| Column Header | Rendered Value | ServiceNow Source Table | Column / Attribute | Ingestion & Mapping Logic |
-| :--- | :--- | :--- | :--- | :--- |
-| **Asset ID** | `CKT-PUN-001`<br>`CKT-MUM-DC-02` | **`cmdb_ci_service`** | `comments` (parsed) or `u_circuit_id` | Extracted from structured CI metadata: `ci.service_id` |
-| **Service Name & Type** | `1 Gbps Primary Optical MPLS Trunk` `[Core WAN]` | **`cmdb_ci_service`** | `name`, `category` | Direct CI name: `ciGr.getValue('name')` |
-| **Location** | `Pune Technical Center PUN-01` | **`cmn_location`** | `location.name`, `u_site_code` | Linked site name and code: `${ci.site_name} ${ci.site_code}` |
-| **Bandwidth** | `1 Gbps`, `10 Gbps` | **`cmdb_ci_service`** | `bandwidth` / parsed from `name` | Extracted from CI name or capacity attribute |
-| **Availability** | `92.1%`, `99.98%` | **`cmdb_ci_service`** | `telemetry.availability_30d_pct` | Returned under `ci.telemetry.availability_30d_pct` |
-| **Telemetry** | `48ms · Loss: 14.8%` | **`cmdb_ci_service`** | `telemetry.latency_ms`, `telemetry.packet_loss_pct` | Formatted live string: `${ci.telemetry.latency_ms}ms Loss: ${ci.telemetry.packet_loss_pct}%` |
-| **Status** | `Critical` / `Operational` | **`cmdb_ci_service`** | `operational_status` & Outage Join | `Critical` if linked to active P1 outage, else `Operational` |
-| **Active Case** | `CS0001264` | **`sn_customerservice_case`** | `number` | Dynamically joined via `activeCases.find(c => c.serviceId === ci.service_id)` |
+| UI Element / Column | Source | Exact Origin / Precedence |
+| :--- | :--- | :--- |
+| **Banner: Optical Availability** | Dynamic Calculation | Calculated from `fiberSitePool` operational ratio and `DOMAIN_CATALOG_CONFIG['Fiber Broadband'].slaAvailabilityPct` (`99.99%` when nominal) |
+| **Circuit ID, Name, Premises Location** | Live DB | `sn_install_base_sold_product.number`, `.name`, `product_location` |
+| **Throughput** | DB + Config | Extracted via `resolveServiceCatalogAttributes` (`500 Mbps`, `10 Gbps`, etc.) |
+| **Demarcation ONT, Optical Margin, Static IP Pool** | Catalog Config | `DOMAIN_CATALOG_CONFIG['Fiber Broadband'].fiberDefaults` (DB overrides if populated) |
 
----
+### Tab 3: Voice & SIP Trunks (`voiceTrunks`)
 
-## 4. Tab 2: Fiber Broadband & Dedicated Cloud Optical Access
+| UI Element / Column | Source | Exact Origin / Precedence |
+| :--- | :--- | :--- |
+| **Banner: Total Concurrent Channels** | Dynamic Sum | Sum of `voiceSitePool.reduce((sum, v) => sum + v.channels, 0)` (updates dynamically when filtering by site or adding trunks) |
+| **Trunk ID, Trunk Name, Location** | Live DB | `sn_install_base_sold_product.number` (`SIP-*`), `.name`, `product_location` |
+| **Channels** | DB Name + Config | Channel count extracted from `name` (e.g. `500`, `300`, `200`) or `DOMAIN_CATALOG_CONFIG['Voice & SIP Trunks'].voiceDefaults` |
+| **Signaling / Codecs / SLA** | Catalog Config | `SIP over TLS / SRTP`, `G.711a / G.722 / Opus HD`, `99.99%` from `telecomCatalog.config.ts` |
 
-This tab displays high-speed Dedicated Internet Access (DIA), Cloud DirectConnect links, and subsea cross-connects.
+### Tab 4: Mobile Fleet & SIMs (`liveMobileSubscriptions`)
 
-```
-+---------------------------------------------------------------------------------------------------------------+
-| CIRCUIT ID    | DEDICATED FIBER SERVICE  | PREMISES LOCATION | THROUGHPUT | DEMARCATION ONT | OPTICAL MARGIN  |
-|---------------+--------------------------+-------------------+------------+-----------------+-----------------|
-| CKT-PUN-DIA   | 500 Mbps Dedicated       | Pune Technical    | 500 Mbps   | Adtran SDX 6320 | -17.5 dBm       |
-|               | Internet Access (DIA)    | Center            |            | Optical ONT     | (Optimal)       |
-| DIA-10G-CHE-01| Chennai Automotive 10G   | Chennai Automotive| 10 Gbps    | Adtran SDX 6320 | -17.5 dBm       |
-|               | DIA Backbone             | Smart Plant       |            | Optical ONT     | (Optimal)       |
-+---------------------------------------------------------------------------------------------------------------+
-```
-
-### Field-by-Field Source Mapping:
-
-| Column Header | Rendered Value | ServiceNow Source Table | Database Column | Real-Life ServiceNow Architecture |
-| :--- | :--- | :--- | :--- | :--- |
-| **Circuit ID** | `CKT-PUN-DIA`, `DIA-10G-CHE-01`, `CKT-SGP-01` | **`cmdb_ci_service`** | `service_id` | Stored in CI attribute or `cmdb_ci_circuit.u_circuit_id`. |
-| **Dedicated Fiber Service** | `500 Mbps Dedicated Internet Access (DIA)` | **`cmdb_ci_service`** | `name` | Live Service Name in CMDB. |
-| **Premises Location** | `Pune Technical Center`, `Chennai Smart Plant` | **`cmn_location`** | `name` | Site installation address from ServiceNow Locations table. |
-| **Throughput** | `500 Mbps`, `10 Gbps` | **`cmdb_ci_service`** | `bandwidth` | Symmetrical throughput committed in the Service Level Specification. |
-| **Demarcation ONT** | `Adtran SDX 6320 Optical ONT` | **`cmdb_ci_hardware`** | `model_id.name` | In production, related to the CI via `cmdb_rel_ci` (Parent = Circuit CI, Child = ONT Hardware CI). |
-| **Optical Margin** | `-17.5 dBm (Optimal)` | **`em_alert`** / ITOM | `metric_value` | In production, light attenuation ingested from carrier OTDR optical probes. |
-| **Static IP Pool** | `194.72.108.64/29 (5 usable IPs)` | **`cmdb_ci_ip_network`** | `subnet_mask`, `network_ip` | In production, allocated from ServiceNow IP Address Management (IPAM). |
-
----
-
-## 5. Tab 3: Voice & SIP Trunks Data Dictionary
-
-This tab tracks enterprise Session Initiation Protocol (SIP) trunks, VoIP session border controllers (SBCs), and call concurrency.
-
-```
-+---------------------------------------------------------------------------------------------------------------+
-| TRUNK ID      | TRUNK GROUP NAME         | LOCATION          | CHANNELS   | PROTOCOL        | STATUS          |
-|---------------+--------------------------+-------------------+------------+-----------------+-----------------|
-| SIP-PUN-01    | Pune Primary SIP Gateway | Pune Technical    | 500        | SIP TLS / SRTP  | Operational     |
-|               | Core Voice Trunk         | Center PUN-01     |            |                 |                 |
-| SIP-MUM-HQ    | Mumbai Trading Floor     | Mumbai Global HQ  | 300        | SIP TLS / SRTP  | Operational     |
-|               | Ultra-Low Latency Voice  | MUM-HQ            |            |                 |                 |
-+---------------------------------------------------------------------------------------------------------------+
-```
-
-### Field-by-Field Source Mapping:
-
-| Column Header | Rendered Value | ServiceNow Source Table | Column / Field | Notes |
-| :--- | :--- | :--- | :--- | :--- |
-| **Trunk ID** | `SIP-PUN-01`, `SIP-MUM-HQ` | **`cmdb_ci_service`** | `service_id` | Live Voice CI identifier. |
-| **Trunk Group Name** | `Pune Primary SIP Gateway Core Voice Trunk` | **`cmdb_ci_service`** | `name` | Live Voice CI Name from CMDB. |
-| **Location** | `Pune Technical Center PUN-01` | **`cmn_location`** | `name` | Physical POP or data center hosting the SBC. |
-| **Channels** | `500 Channels`, `300 Channels` | **`cmdb_ci_service`** | `u_channel_capacity` | Derived from service tier / name in CMDB. |
-| **Signaling / Protocol**| `SIP TLS / SRTP` | **`cmdb_ci_service`** | `u_protocol` | Standard enterprise encrypted signaling specification. |
-| **HD Codecs** | `G.711u / G.729a HD` | **`cmdb_ci_service`** | `u_supported_codecs` | Carrier voice transcoder profile. |
-| **SLA Availability** | `99.99%` | **`cmdb_ci_service`** | `telemetry.availability_30d_pct` | Availability metric returned by Scripted REST API. |
-| **Status** | `Operational` | **`cmdb_ci_service`** | `status` | Live operational status. |
-
----
-
-## 6. Tab 4: Mobile Fleet & Corporate SIM Subscriptions
-
-This tab tracks corporate 5G fleet lines, rugged handheld logistics devices, and factory floor Industrial IoT gateways.
-
-```
-+---------------------------------------------------------------------------------------------------------------+
-| SIM / ASSET ID | ASSIGNED USER & DEPT    | PHONE NUMBER     | SIM NUMBER          | PLAN TIER     | DATA USAGE |
-|----------------+-------------------------+------------------+---------------------+---------------+------------|
-| FWA-5G-CHE-01  | Factory Dispatch Lead   | +91 98200 90100  | 8944 1100 2938 1000 | Chennai 5G    | 42.5 GB /  |
-|                | Automotive Logistics    |                  |                     | Industrial IoT| 100 GB     |
-| SUB-MOB-101    | Field Engineering Fleet | +91 98200 90101  | 8944 1100 2938 1001 | Corporate 5G  | 14.0 GB /  |
-|                | Network Operations      |                  |                     | Fleet Plan    | 100 GB     |
-+---------------------------------------------------------------------------------------------------------------+
-```
-
-### Field-by-Field Source Mapping:
-
-| Column Header | Rendered Value | ServiceNow Source Table | Real-Life Database Column |
-| :--- | :--- | :--- | :--- |
-| **Asset / SIM ID** | `FWA-5G-CHE-01`, `SUB-MOB-101` | **`cmdb_ci_service`** | `service_id` (Filtered by `Mobility & IoT` / `Enterprise Mobile SIM`) |
-| **Plan Name** | `Chennai Industrial IoT 5G Gateway` | **`cmdb_ci_service`** | `name` |
-| **Location** | `Chennai Automotive Smart Plant` | **`cmn_location`** | `name` |
-| **Device Model** | `Cisco Industrial 5G Gateway` / `Zebra TC57` | **`alm_asset`** / **`cmdb_ci_hardware`** | Linked hardware asset tag |
-| **Assigned Contact**| `Factory Dispatch Lead` | **`sys_user`** | `assigned_to.name` |
-| **Department** | `Automotive Logistics` | **`cmn_department`** | `assigned_to.department.name` |
-| **Monthly Cost** | `$55.00 / month` | **`ast_contract`** | Contract line item Monthly Recurring Cost (MRC) |
-| **Status** | `Active` (Green) / `Suspended` | **`cmdb_ci_service`** | `status` |
-
----
-
-## 7. Master Lineage & Technical Data Dictionary
-
-| # | Services Hub Column | Rendered Sample | Source Table | Database Column | REST API Path | Code Line in `MyServicesPage.tsx` |
-|---|---|---|---|---|---|---|
-| **1** | Core WAN Tab Count | `15 Circuits` | `cmdb_ci_service` | `COUNT(*)` | `/services` | `MyServicesPage.tsx:445` |
-| **2** | Fiber Tab Count | `6 Lines` | `cmdb_ci_service` | `COUNT(*)` | `/services` | `MyServicesPage.tsx:462` |
-| **3** | Voice Tab Count | `11 Trunks` | `cmdb_ci_service` | `COUNT(*)` | `/services` | `MyServicesPage.tsx:479` |
-| **4** | Mobile Tab Count | `62 Lines` | `cmdb_ci_service` | `COUNT(*)` | `/services` | `MyServicesPage.tsx:496` |
-| **5** | WAN Asset ID | `CKT-PUN-001` | `cmdb_ci_service` | `service_id` | `/services` | `MyServicesPage.tsx:787` |
-| **6** | WAN Service Name | `1 Gbps Primary Optical MPLS Trunk` | `cmdb_ci_service` | `name` | `/services` | `MyServicesPage.tsx:812` |
-| **7** | WAN Location | `Pune Technical Center PUN-01` | `cmn_location` | `name`, `code` | `/services` | `MyServicesPage.tsx:820` |
-| **8** | WAN Bandwidth | `1 Gbps` | `cmdb_ci_service` | `bandwidth` | `/services` | `MyServicesPage.tsx:830` |
-| **9** | WAN Availability | `92.1%` | `cmdb_ci_service` | `telemetry.avail` | `/services` | `MyServicesPage.tsx:835` |
-| **10**| WAN Latency & Loss | `48ms Loss: 14.8%` | `cmdb_ci_service` | `telemetry.latency` | `/services` | `MyServicesPage.tsx:842` |
-| **11**| WAN Status | `Critical` | `cmdb_ci_service` | `status` | `/services` | `MyServicesPage.tsx:853` |
-| **12**| WAN Active Ticket | `CS0001264` | `sn_customerservice_case`| `number` | `/cases?state=active`| `MyServicesPage.tsx:862` |
-| **13**| Fiber Circuit ID | `CKT-PUN-DIA` | `cmdb_ci_service` | `service_id` | `/services` | `MyServicesPage.tsx:1095`|
-| **14**| Fiber Service Name | `500 Mbps Dedicated Internet Access (DIA)`| `cmdb_ci_service` | `name` | `/services` | `MyServicesPage.tsx:1104`|
-| **15**| Fiber Location | `Pune Technical Center` | `cmn_location` | `name` | `/services` | `MyServicesPage.tsx:1109`|
-| **16**| Fiber Speed | `500 Mbps` | `cmdb_ci_service` | `bandwidth` | `/services` | `MyServicesPage.tsx:1115`|
-| **17**| Fiber Demarcation ONT| `Adtran SDX 6320 Optical ONT`| `cmdb_ci_hardware` | `model_id.name` | Static Profile | `MyServicesPage.tsx:1120`|
-| **18**| Fiber Optical Margin | `-17.5 dBm (Optimal)` | `em_alert` / ITOM | `metric_value` | Inferred Telemetry | `MyServicesPage.tsx:1125`|
-| **19**| Fiber Static IP Pool | `194.72.108.64/29` | `cmdb_ci_ip_network`| `subnet_mask` | Static Subnet | `MyServicesPage.tsx:1130`|
-| **20**| Voice Trunk ID | `SIP-PUN-01` | `cmdb_ci_service` | `service_id` | `/services` | `MyServicesPage.tsx:1285`|
-| **21**| Voice Trunk Name | `Pune Primary SIP Gateway Core Voice Trunk`| `cmdb_ci_service` | `name` | `/services` | `MyServicesPage.tsx:1292`|
-| **22**| Voice Channels | `500 Channels` | `cmdb_ci_service` | `channels` | `/services` | `MyServicesPage.tsx:1305`|
-| **23**| Voice Protocol | `SIP TLS / SRTP` | `cmdb_ci_service` | `protocol` | Static Profile | `MyServicesPage.tsx:1310`|
-| **24**| Mobile SIM ID | `FWA-5G-CHE-01` | `cmdb_ci_service` | `service_id` | `/services` | `MyServicesPage.tsx:1545`|
-| **25**| Mobile Plan Tier | `Corporate Enterprise 5G Fleet Plan` | `cmdb_ci_service` | `name` | `/services` | `MyServicesPage.tsx:1560`|
-
----
-
-## 8. Summary & Zero-Mock Guarantee
-
-Every tab on the Services Hub is now strictly bound to the **88 live CMDB assets** retrieved from `GET /api/taair/b2b_auth_api/services`. All synthetic fallback arrays (`initialFiberBroadband`, `initialMobileSubscriptions`, and `baseVoiceServices`) have been permanently purged from the application.
-
----
-*End of Services Hub Architecture Specification & Data Mapping Dictionary.*
+| UI Element / Column | Source | Exact Origin / Precedence |
+| :--- | :--- | :--- |
+| **Banner: Active SIMs & Fleet Sites** | Dynamic Sum | Calculated live from `mobileSitePool` and `sitesOptions.length - 1` |
+| **Banner: Monthly Fleet MRR (`$`)** | Dynamic Sum | Sums `m.monthlyCost` in USD (`sn_install_base_sold_product.monthly_recurring_price` when `> 0`, else `DOMAIN_CATALOG_CONFIG['Mobile Fleet & SIMs'].defaultMonthlyCostUsd`) |
+| **Plan Tier, Device Profile, APN Features** | DB + Config | Plan from `sn_install_base_sold_product.name`; device/APN/cap defaults from `telecomCatalog.config.ts` |
+| **Suspend / Reactivate / Modify Plan Actions** | Live MACD Case | Updates UI state optimistically AND logs a persistent `sn_customerservice_case` MACD request via `createSupportCase(...)` so all users (`Goutam`, `Anish`) see the audit trail in ServiceNow |

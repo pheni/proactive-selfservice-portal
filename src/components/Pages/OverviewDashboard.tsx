@@ -9,6 +9,7 @@ import {
   FiberBroadbandItem
 } from '../../types/portalTypes';
 import { serviceNowRestService, baseCustomerServices } from '../../services/servicenowApi';
+import { SLA_TARGET_CATALOG } from '../../config/telecomCatalog.config';
 import { 
   ChevronRight, 
   ChevronLeft,
@@ -1190,7 +1191,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                 {/* Alert 2: Live SLA & Network Compliance */}
                 {(() => {
                   const rawCompliance = Number(slaData?.sla_compliance_pct);
-                  const availabilityVal = Number(slaData?.overall_availability_pct) || (activeAlerts.length > 0 ? 96.4 : 99.94);
+                  const availabilityVal = Number(slaData?.overall_availability_pct) || (activeAlerts.length > 0 ? SLA_TARGET_CATALOG.experienceScoreBaseline : SLA_TARGET_CATALOG.fleetHealthBaselinePct);
                   const compliancePct = rawCompliance > 0 ? rawCompliance : availabilityVal;
                   const isHealthyCompliance = compliancePct >= 99;
                   return (
@@ -1204,7 +1205,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-700 mt-1.5 leading-relaxed">
-                        Overall enterprise availability at <span className="font-mono font-semibold text-slate-800">{availabilityVal}%</span> ({slaData?.period || 'Current Cycle'}). P1 Average MTTR target: <span className="font-mono font-semibold text-slate-800">{slaData?.avg_resolution_hours_p1 || 2.1}h</span>.
+                        Overall enterprise availability at <span className="font-mono font-semibold text-slate-800">{availabilityVal}%</span> ({slaData?.period || 'Current Cycle'}). P1 Average MTTR target: <span className="font-mono font-semibold text-slate-800">{slaData?.avg_resolution_hours_p1 || SLA_TARGET_CATALOG.mttrTargetsHours.P1}h</span>.
                       </p>
                     </div>
                   );
@@ -1235,7 +1236,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               <span className="text-slate-400">Carrier Node Health:</span>
               <span className="font-bold text-emerald-600 flex items-center gap-1">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>Operational ({slaData?.overall_availability_pct ? `${slaData.overall_availability_pct}%` : '99.94%'})</span>
+                <span>Operational ({slaData?.overall_availability_pct ? `${slaData.overall_availability_pct}%` : `${SLA_TARGET_CATALOG.fleetHealthBaselinePct}%`})</span>
               </span>
             </div>
           </Card>

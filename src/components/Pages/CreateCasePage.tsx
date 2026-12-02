@@ -41,25 +41,31 @@ export const CreateCasePage: React.FC<CreateCasePageProps> = ({
   );
   const [subject, setSubject] = useState<string>('');
   const [description, setDescription] = useState<string>('');
+  const [priority, setPriority] = useState<CreateCasePayload['priority']>('P3 - Moderate');
 
-  // Resolve authenticated contact dynamically from session storage if available
+  // Resolve authenticated contact dynamically from session storage / portalData
   const storedName =
     typeof window !== 'undefined'
-      ? sessionStorage.getItem('sn_user_fullname') ||
+      ? sessionStorage.getItem('sn_user_full_name') ||
+        localStorage.getItem('sn_user_full_name') ||
+        sessionStorage.getItem('sn_user_fullname') ||
         (sessionStorage.getItem('sn_first_name')
           ? `${sessionStorage.getItem('sn_first_name')} ${sessionStorage.getItem('sn_last_name') || ''}`.trim()
           : null)
       : null;
-  const storedEmail = typeof window !== 'undefined' ? sessionStorage.getItem('sn_email') : null;
+  const storedEmail =
+    typeof window !== 'undefined'
+      ? sessionStorage.getItem('sn_email') || localStorage.getItem('sn_email')
+      : null;
 
   const [contactName, setContactName] = useState<string>(
-    storedName || portalData.customer || 'Goutam Hazra'
+    storedName || portalData.customer || ''
   );
   const [contactEmail, setContactEmail] = useState<string>(
-    storedEmail || portalData.email || 'goutam.hazra@tataglobal.com'
+    storedEmail || portalData.email || ''
   );
   const [contactPhone, setContactPhone] = useState<string>(
-    portalData.phone || '+91 20 6600 0000'
+    portalData.phone || ''
   );
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
 
@@ -168,6 +174,8 @@ export const CreateCasePage: React.FC<CreateCasePageProps> = ({
             ? 'General Enterprise Account / Billing Support'
             : currentService?.name || 'Managed Service',
         soldProductSysId: currentService?.sysId,
+        category: currentService?.category || 'General Account & Billing Support',
+        priority,
         subject: subject.trim(),
         description: description.trim() || subject.trim(),
         contactName: contactName.trim(),
@@ -557,6 +565,26 @@ export const CreateCasePage: React.FC<CreateCasePageProps> = ({
 
             <div>
               <label
+                htmlFor="case-priority"
+                className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+              >
+                Severity / Business Impact *
+              </label>
+              <select
+                id="case-priority"
+                value={priority}
+                onChange={e => setPriority(e.target.value as CreateCasePayload['priority'])}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-teal-500 focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 shadow-xs cursor-pointer"
+              >
+                <option value="P1 - Critical">P1 - Critical (Total site/circuit outage — 15 min SLA)</option>
+                <option value="P2 - High">P2 - High (Severe degradation / redundancy lost — 30 min SLA)</option>
+                <option value="P3 - Moderate">P3 - Moderate (Standard technical incident — 2 hr SLA)</option>
+                <option value="P4 - Minor">P4 - Minor (Information request / MACD change — 4 hr SLA)</option>
+              </select>
+            </div>
+
+            <div>
+              <label
                 htmlFor="case-description"
                 className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
               >
@@ -716,8 +744,7 @@ export const CreateCasePage: React.FC<CreateCasePageProps> = ({
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              Severity, issue category, and SLA target are automatically assigned by ServiceNow
-              backend triage based on your asset and description.
+              Selected severity, asset category, and contractual SLA policy are applied automatically upon submission.
             </p>
 
             {submitError && (

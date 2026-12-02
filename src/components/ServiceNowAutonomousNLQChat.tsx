@@ -305,7 +305,11 @@ const getBadgeToneClass = (statusText: string, fullStatus?: string) => {
   return 'bg-slate-100 text-slate-700 border border-slate-200';
 };
 
-const CHAT_STORAGE_KEY = 'sn_now_assist_chat_session_v1';
+const getChatStorageKey = (): string => {
+  if (typeof window === 'undefined') return 'sn_now_assist_chat_session_anon';
+  const u = (sessionStorage.getItem('sn_username') || localStorage.getItem('sn_username') || 'anon').toLowerCase();
+  return `sn_now_assist_chat_session_${u}`;
+};
 
 interface PersistedChatSession {
   sessionId?: string;
@@ -320,7 +324,7 @@ interface PersistedChatSession {
 const loadPersistedChatSession = (): PersistedChatSession | null => {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = sessionStorage.getItem(CHAT_STORAGE_KEY);
+    const raw = sessionStorage.getItem(getChatStorageKey());
     if (!raw) return null;
     return JSON.parse(raw) as PersistedChatSession;
   } catch {
@@ -398,11 +402,29 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
   const feedRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const storageKeyRef = useRef<string>(getChatStorageKey());
+
   useEffect(() => {
     const onStorageSync = () => setToggleRevision((n) => n + 1);
     window.addEventListener('storage', onStorageSync);
     return () => window.removeEventListener('storage', onStorageSync);
   }, []);
+
+  // Reset isolated chat state whenever the signed-in user switches
+  useEffect(() => {
+    const nextKey = getChatStorageKey();
+    if (nextKey !== storageKeyRef.current) {
+      storageKeyRef.current = nextKey;
+      const saved = loadPersistedChatSession();
+      sessionIdRef.current = saved?.sessionId || `portal-chat-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      setMessages(saved?.messages && saved.messages.length > 0 ? saved.messages : [getInitialGreeting(displayFirstName)]);
+      setInteractionNumber(saved?.interactionNumber || '');
+      setInteractionSysId(saved?.interactionSysId || '');
+      setSessionEnded(Boolean(saved?.sessionEnded));
+      setCsatRating(saved?.csatRating || 0);
+      setCsatSubmitted(Boolean(saved?.csatSubmitted));
+    }
+  }, [customerName, customerEmail, displayFirstName]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -416,7 +438,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
         csatSubmitted,
         messages: messages.slice(-40)
       };
-      sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(payload));
+      sessionStorage.setItem(getChatStorageKey(), JSON.stringify(payload));
     } catch {
       // ignore storage quota errors
     }
@@ -542,7 +564,10 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
         }
 
         if (resultData.tool_executed === 'createCase' || resultData.case_created) {
-          serviceNowRestService.fetchActiveCases(10, true).then(() => {
+          Promise.all([
+            serviceNowRestService.fetchActiveCases(10, true),
+            serviceNowRestService.fetchServices()
+          ]).then(() => {
             window.dispatchEvent(new CustomEvent('b2c_cases_updated'));
           }).catch(() => {});
         }
@@ -563,6 +588,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
           };
 
           serviceNowRestService.addCaseActivity(targetCase, newAct);
+          serviceNowRestService.fetchActiveCases(10, true).catch(() => {});
           window.dispatchEvent(new CustomEvent('b2c_case_activities_updated', {
             detail: { caseNumber: targetCase, activity: newAct }
           }));
@@ -584,14 +610,18 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
         }
 
         if (resultData.case_created || resultData.priority_updated || resultData.case_resolved || resultData.tool_executed === 'updateCasePriority' || resultData.tool_executed === 'resolveOrCloseCase') {
-          serviceNowRestService.fetchActiveCases(10, true).catch(() => {});
-          window.dispatchEvent(new CustomEvent('b2c_cases_updated', {
-            detail: {
-              caseNumber: resultData.case_number,
-              priority: resultData.updated_priority,
-              resolved: Boolean(resultData.case_resolved)
-            }
-          }));
+          Promise.all([
+            serviceNowRestService.fetchActiveCases(10, true),
+            serviceNowRestService.fetchServices()
+          ]).then(() => {
+            window.dispatchEvent(new CustomEvent('b2c_cases_updated', {
+              detail: {
+                caseNumber: resultData.case_number,
+                priority: resultData.updated_priority,
+                resolved: Boolean(resultData.case_resolved)
+              }
+            }));
+          }).catch(() => {});
           if (resultData.case_number) {
             window.dispatchEvent(new CustomEvent('b2c_case_activities_updated', {
               detail: { caseNumber: resultData.case_number }
