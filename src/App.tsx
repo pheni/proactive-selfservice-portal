@@ -31,6 +31,7 @@ import { ClosedCaseDetailPage } from './components/Pages/ClosedCaseDetailPage';
 import { ProfilePreferencesPage } from './components/Pages/ProfilePreferencesPage';
 import { SecurityPage } from './components/Pages/SecurityPage';
 import { ServiceNowAutonomousNLQChat } from './components/ServiceNowAutonomousNLQChat';
+import { ServiceNowNativeChatLeft } from './components/ServiceNowNativeChatLeft';
 
 
 export function App() {
@@ -38,20 +39,34 @@ export function App() {
     return serviceNowAuthService.isAuthenticated();
   });
 
-  const [nlqChatOpen, setNlqChatOpen] = useState(false);
+  const [nlqChatOpen, setNlqChatOpen] = useState<boolean>(() =>
+    serviceNowAuthService.isAuthenticated() &&
+    (typeof window !== 'undefined' ? localStorage.getItem('sn_feature_now_assist_enabled') !== 'false' : true)
+  );
   const [nlqContext, setNlqContext] = useState<VirtualAssistantContext | undefined>(undefined);
   const [nlqTriggerId, setNlqTriggerId] = useState(0);
   const [nowAssistEnabled, setNowAssistEnabled] = useState<boolean>(() =>
     typeof window !== 'undefined' ? localStorage.getItem('sn_feature_now_assist_enabled') !== 'false' : true
   );
+  const [topicVaEnabled, setTopicVaEnabled] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? localStorage.getItem('sn_feature_topic_va_enabled') === 'true' : false
+  );
+  const [topicVaOpen, setTopicVaOpen] = useState(false);
 
   useEffect(() => {
     const syncFeatureState = () => {
       setNowAssistEnabled(localStorage.getItem('sn_feature_now_assist_enabled') !== 'false');
+      setTopicVaEnabled(localStorage.getItem('sn_feature_topic_va_enabled') === 'true');
     };
     window.addEventListener('storage', syncFeatureState);
     return () => window.removeEventListener('storage', syncFeatureState);
   }, []);
+
+  useEffect(() => {
+    if (authenticated && nowAssistEnabled) {
+      setNlqChatOpen(true);
+    }
+  }, [authenticated, nowAssistEnabled]);
   const [page, setPage] = useState<PageType>('dashboard');
   const [previousPage, setPreviousPage] = useState<PageType | undefined>(undefined);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -177,6 +192,9 @@ export function App() {
             localStorage.setItem('sn_portal_authenticated', 'true');
           }
           setAuthenticated(true);
+          if (localStorage.getItem('sn_feature_now_assist_enabled') !== 'false') {
+            setNlqChatOpen(true);
+          }
           const freshData = serviceNowRestService.getPortalData();
           setPortalData(freshData);
           handleSyncBackend();
@@ -408,10 +426,7 @@ export function App() {
           mobileMenuOpen={mobileMenu}
           setMobileMenuOpen={setMobileMenu}
           unreadNotificationCount={unreadNotificationCount}
-          onOpenNlqChat={() => {
-            setNlqContext(undefined);
-            setNlqChatOpen(true);
-          }}
+          onOpenTopicVa={topicVaEnabled ? () => setTopicVaOpen(true) : undefined}
         />
 
         {/* Dynamic Page Container */}
@@ -467,7 +482,16 @@ export function App() {
         }}
       />
 
-      {/* Unified Floating Now Assist Launcher */}
+      {/* Topic-Based Virtual Agent (native_va_chat guided diagnostic flow, OFF by default in Preferences) */}
+      {topicVaEnabled && (
+        <ServiceNowNativeChatLeft
+          externalOpen={topicVaOpen}
+          onExternalClose={() => setTopicVaOpen(false)}
+          hideFloatingButton
+        />
+      )}
+
+      {/* Unified Floating Personal Assistant Launcher */}
       {!nlqChatOpen && (
         <button
           type="button"
@@ -480,7 +504,7 @@ export function App() {
               ? 'bg-[#032D42] hover:bg-[#0B4664] text-white border-[#1E5370]'
               : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-300'
           }`}
-          title={nowAssistEnabled ? 'Open Now Assist Virtual Agent' : 'Now Assist is currently disabled in Profile Preferences'}
+          title={nowAssistEnabled ? 'Open Personal Assistant' : 'Personal Assistant is currently disabled in Profile Preferences'}
         >
           <span className={`w-6 h-6 rounded-full flex items-center justify-center ${
             nowAssistEnabled
@@ -489,7 +513,7 @@ export function App() {
           }`}>
             <Sparkles className="w-3.5 h-3.5 text-white" />
           </span>
-          <span>{nowAssistEnabled ? 'Ask Now Assist' : 'Now Assist · Off'}</span>
+          <span>{nowAssistEnabled ? 'Personal Assistant' : 'Personal Assistant · Off'}</span>
           <span className={`w-2 h-2 rounded-full ${nowAssistEnabled ? 'bg-[#62D84E]' : 'bg-slate-400'}`} />
         </button>
       )}

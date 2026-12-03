@@ -11,8 +11,23 @@ const TELECOM_PORTAL_ID = "72be85142bc81b1016f8f0aef291bfb9";
 const TELECOM_AGENT_ID  = "4ea367c92b989310c4d0f7d54391bf26";
 const TELECOM_REPAIR_TOPIC_ID = "a4cb58692bdcdf5016f8f0aef291bf24";
 
-export default function ServiceNowVirtualAgent() {
-  const [isOpen, setIsOpen] = useState<boolean>(false);
+interface ServiceNowVirtualAgentProps {
+  externalOpen?: boolean;
+  onExternalClose?: () => void;
+  hideFloatingButton?: boolean;
+}
+
+export default function ServiceNowVirtualAgent({
+  externalOpen,
+  onExternalClose,
+  hideFloatingButton = false
+}: ServiceNowVirtualAgentProps = {}) {
+  const [internalOpen, setInternalOpen] = useState<boolean>(false);
+  const isOpen = externalOpen !== undefined ? externalOpen : internalOpen;
+  const closeChat = () => {
+    if (onExternalClose) onExternalClose();
+    else setInternalOpen(false);
+  };
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [sessionNonce, setSessionNonce] = useState<number>(() => Date.now());
@@ -80,33 +95,33 @@ export default function ServiceNowVirtualAgent() {
           }}
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-3.5 py-2.5 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white select-none border-b border-indigo-900/50">
-            <div className="flex items-center space-x-2.5">
-              <div className="w-8 h-8 rounded-lg bg-indigo-600/40 border border-indigo-400/40 flex items-center justify-center text-indigo-200 shadow-sm shrink-0">
-                <Sparkles className="w-4 h-4 text-cyan-300 animate-pulse" />
+          <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white select-none border-b border-indigo-900/50">
+            <div className="flex items-center space-x-2 min-w-0 flex-1">
+              <div className="w-7 h-7 rounded-lg bg-indigo-600/40 border border-indigo-400/40 flex items-center justify-center text-indigo-200 shadow-sm shrink-0">
+                <Sparkles className="w-3.5 h-3.5 text-cyan-300 animate-pulse" />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center space-x-1.5">
-                  <h3 className="text-sm font-semibold text-white tracking-tight truncate">
-                    Telecom Selfcare Assistant
+                  <h3 className="text-xs sm:text-sm font-semibold text-white tracking-tight truncate">
+                    Topic Diagnostics
                   </h3>
                   <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" title="Connected" />
                 </div>
-                <p className="text-[11px] text-slate-300 truncate">
-                  Tata B2B Enterprise · Live Support
+                <p className="text-[10.5px] text-slate-300 truncate">
+                  Tata B2B Enterprise · Topic VA
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center space-x-1.5 shrink-0">
+            <div className="flex items-center space-x-1 shrink-0">
               {/* Prominent + New Chat button to bypass closed conversation locks */}
               <button
                 type="button"
                 onClick={handleStartNewChat}
                 title="Start a new support conversation"
-                className="flex items-center space-x-1 px-2.5 py-1 text-xs font-medium bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white rounded-lg transition-all shadow-xs cursor-pointer border border-indigo-400/30"
+                className="flex items-center space-x-1 px-2 py-1 text-[11px] font-medium bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white rounded-lg transition-all shadow-xs cursor-pointer border border-indigo-400/30"
               >
-                <PlusCircle className="w-3.5 h-3.5 text-cyan-200" />
+                <PlusCircle className="w-3 h-3 text-cyan-200" />
                 <span>New Chat</span>
               </button>
 
@@ -131,7 +146,7 @@ export default function ServiceNowVirtualAgent() {
 
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
+                onClick={closeChat}
                 title="Close chat"
                 className="p-1.5 text-slate-400 hover:text-white hover:bg-rose-500/20 hover:text-rose-300 rounded-lg transition-colors cursor-pointer"
               >
@@ -178,10 +193,10 @@ export default function ServiceNowVirtualAgent() {
       )}
 
       {/* Floating Launcher Button */}
-      {!isOpen && (
+      {!isOpen && !hideFloatingButton && (
         <button
           type="button"
-          onClick={() => setIsOpen(true)}
+          onClick={() => setInternalOpen(true)}
           className="fixed bottom-6 right-6 z-[9990] group flex items-center space-x-2.5 bg-gradient-to-r from-indigo-600 via-indigo-700 to-indigo-800 text-white pl-4 pr-5 py-3.5 rounded-full shadow-xl hover:shadow-2xl hover:scale-105 active:scale-95 transition-all duration-200 border border-indigo-400/30 cursor-pointer"
           style={{
             boxShadow: "0 10px 25px -5px rgba(79, 70, 229, 0.4), 0 8px 10px -6px rgba(79, 70, 229, 0.2)"

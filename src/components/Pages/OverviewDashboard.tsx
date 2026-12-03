@@ -577,7 +577,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border border-[#4F52BD]/30 bg-[#4F52BD]/10 text-[#4F52BD] hover:bg-[#4F52BD]/15 transition cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Ask Now Assist</span>
+              <span>Ask Personal Assistant</span>
             </button>
 
             <Button

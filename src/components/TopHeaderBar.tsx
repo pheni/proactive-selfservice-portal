@@ -30,7 +30,7 @@ interface TopHeaderBarProps {
   mobileMenuOpen: boolean;
   setMobileMenuOpen: (open: boolean) => void;
   unreadNotificationCount?: number;
-  onOpenNlqChat?: () => void;
+  onOpenTopicVa?: () => void;
 }
 
 export const TopHeaderBar: React.FC<TopHeaderBarProps> = ({
@@ -41,7 +41,7 @@ export const TopHeaderBar: React.FC<TopHeaderBarProps> = ({
   mobileMenuOpen,
   setMobileMenuOpen,
   unreadNotificationCount = 0,
-  onOpenNlqChat
+  onOpenTopicVa
 }) => {
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -357,22 +357,16 @@ export const TopHeaderBar: React.FC<TopHeaderBarProps> = ({
             )}
           </button>
 
-          {/* Unified Now Assist Launcher */}
-          {onOpenNlqChat && (
+          {/* Topic-Based Virtual Agent Launcher (controlled by Profile Preferences, OFF by default) */}
+          {onOpenTopicVa && (
             <button
-              onClick={onOpenNlqChat}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition shadow-xs group cursor-pointer border ${
-                nowAssistEnabled
-                  ? 'bg-[#032D42] hover:bg-[#0B4664] text-white border-[#1E5370] hover:shadow-md'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-500 border-slate-300'
-              }`}
-              title={nowAssistEnabled ? 'Open Now Assist Virtual Agent' : 'Now Assist is currently disabled in Profile Preferences'}
+              type="button"
+              onClick={onOpenTopicVa}
+              className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition shadow-xs group cursor-pointer border bg-indigo-950 hover:bg-indigo-900 text-white border-indigo-700 hover:shadow-md"
+              title="Open Topic-Based Virtual Agent (Decision-Tree Diagnostics)"
             >
-              <Sparkles className={`h-3.5 w-3.5 transition-transform group-hover:scale-110 ${nowAssistEnabled ? 'text-[#7AE868]' : 'text-slate-400'}`} />
-              <span className="font-semibold tracking-wide">Now Assist</span>
-              {!nowAssistEnabled && (
-                <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">Off</span>
-              )}
+              <LifeBuoy className="h-3.5 w-3.5 text-cyan-300 transition-transform group-hover:scale-110" />
+              <span className="font-semibold tracking-wide">Topic Diagnostics</span>
             </button>
           )}
 

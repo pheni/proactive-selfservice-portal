@@ -46,8 +46,23 @@ const renderFormattedMessage = (text: string, isUser: boolean) => {
   });
 };
 
-export const ServiceNowNativeChatLeft: React.FC = () => {
-  const [isOpen, setIsOpen] = useState<boolean>(false);
+interface ServiceNowNativeChatLeftProps {
+  externalOpen?: boolean;
+  onExternalClose?: () => void;
+  hideFloatingButton?: boolean;
+}
+
+export const ServiceNowNativeChatLeft: React.FC<ServiceNowNativeChatLeftProps> = ({
+  externalOpen,
+  onExternalClose,
+  hideFloatingButton = false
+}) => {
+  const [internalOpen, setInternalOpen] = useState<boolean>(false);
+  const isOpen = externalOpen !== undefined ? externalOpen : internalOpen;
+  const closeChat = () => {
+    if (onExternalClose) onExternalClose();
+    else setInternalOpen(false);
+  };
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
@@ -63,6 +78,12 @@ export const ServiceNowNativeChatLeft: React.FC = () => {
   useEffect(() => {
     scrollToBottom();
   }, [messages, loading]);
+
+  useEffect(() => {
+    if (isOpen && messages.length === 0 && !loading) {
+      sendPayloadToVA('Hello', undefined, true);
+    }
+  }, [isOpen]);
 
   const sendPayloadToVA = async (userText?: string, optionValue?: string, isSilentGreeting?: boolean) => {
     const isInitial = !conversationId;
@@ -83,12 +104,16 @@ export const ServiceNowNativeChatLeft: React.FC = () => {
     setLoading(true);
 
     try {
+      const userEmail = (typeof window !== 'undefined' ? (sessionStorage.getItem('sn_email') || localStorage.getItem('sn_email')) : '') || '';
+      const userName = (typeof window !== 'undefined' ? (sessionStorage.getItem('sn_username') || localStorage.getItem('sn_username')) : '') || '';
       const payload: Record<string, any> = isInitial
-        ? { message: userText || 'Hello' }
+        ? { message: userText || 'Hello', email: userEmail, user_name: userName }
         : {
             conversation_id: conversationId,
             client_session_id: clientSessionId,
             message: effectiveText,
+            email: userEmail,
+            user_name: userName,
             ...(optionValue ? { value: optionValue } : {})
           };
 
@@ -210,15 +235,16 @@ export const ServiceNowNativeChatLeft: React.FC = () => {
   return (
     <>
       {/* Floating Launcher (Bottom-Left) */}
-      <div className="fixed bottom-6 left-6 z-50">
-        {!isOpen && (
-          <button
-            onClick={() => {
-              setIsOpen(true);
-              if (messages.length === 0) {
-                sendPayloadToVA('Hello', undefined, true);
-              }
-            }}
+      {!hideFloatingButton && (
+        <div className="fixed bottom-6 left-6 z-50">
+          {!isOpen && (
+            <button
+              onClick={() => {
+                setInternalOpen(true);
+                if (messages.length === 0) {
+                  sendPayloadToVA('Hello', undefined, true);
+                }
+              }}
             className="flex items-center gap-2 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-full shadow-lg transition-all transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer"
             aria-label="Open Left VA Assistant"
           >
@@ -229,6 +255,7 @@ export const ServiceNowNativeChatLeft: React.FC = () => {
           </button>
         )}
       </div>
+      )}
 
       {/* Floating Chat Modal (Bottom-Left) */}
       {isOpen && (
@@ -256,7 +283,7 @@ export const ServiceNowNativeChatLeft: React.FC = () => {
                 </svg>
               </button>
               <button
-                onClick={() => setIsOpen(false)}
+                onClick={closeChat}
                 className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors focus:outline-none cursor-pointer"
                 aria-label="Close"
               >

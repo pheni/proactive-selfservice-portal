@@ -59,6 +59,13 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({ 
     return true;
   });
 
+  const [topicVaEnabled, setTopicVaEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('sn_feature_topic_va_enabled') === 'true';
+    }
+    return false;
+  });
+
   const updateFeatureToggle = (key: string, val: boolean, setter: (v: boolean) => void) => {
     setter(val);
     if (typeof window !== 'undefined') {
@@ -121,9 +128,17 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({ 
       id: 'response_feedback',
       key: 'sn_feature_response_feedback',
       title: 'Response Quality Micro-Feedback (👍 / 👎)',
-      desc: 'Enable thumbs up / down feedback buttons under each Now Assist diagnostic response to track resolution quality',
+      desc: 'Enable thumbs up / down feedback buttons under each Personal Assistant response to track resolution quality',
       enabled: responseFeedbackEnabled,
       setter: setResponseFeedbackEnabled
+    },
+    {
+      id: 'topic_va',
+      key: 'sn_feature_topic_va_enabled',
+      title: 'Topic-Based Virtual Agent (Top Menu Bar)',
+      desc: 'Show the classic sys_cs_topic decision-tree diagnostic chat (B2C Selfcare Repair) in the top menu bar — OFF by default',
+      enabled: topicVaEnabled,
+      setter: setTopicVaEnabled
     }
   ];
 
@@ -179,7 +194,7 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({ 
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <Sparkles className={`w-4 h-4 ${nowAssistEnabled ? 'text-purple-600' : 'text-slate-400'}`} />
-                <h3 className="font-bold text-slate-900 text-base">Now Assist AI Preferences</h3>
+                <h3 className="font-bold text-slate-900 text-base">Personal Assistant AI Preferences</h3>
               </div>
               <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full transition-colors ${
                 !nowAssistEnabled
@@ -208,17 +223,17 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({ 
             }`}>
               <div className="space-y-0.5 pr-3">
                 <div className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
-                  Enable Now Assist AI Assistant
+                  Enable Personal Assistant
                   <span className={`w-2 h-2 rounded-full ${nowAssistEnabled ? 'bg-[#62D84E]' : 'bg-rose-400'}`} />
                 </div>
                 <div className="text-[11px] text-slate-600 leading-tight">
-                  Master switch controlling virtual agent responses, contextual triage, and automated case workflows
+                  Master switch controlling Personal Assistant responses, auto-greeting on login, and automated case workflows
                 </div>
               </div>
               <button
                 type="button"
                 role="switch"
-                aria-label="Enable Now Assist AI Assistant"
+                aria-label="Enable Personal Assistant"
                 aria-checked={nowAssistEnabled}
                 onClick={() => updateFeatureToggle('sn_feature_now_assist_enabled', !nowAssistEnabled, setNowAssistEnabled)}
                 className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#092E4C] focus-visible:ring-offset-2 ${

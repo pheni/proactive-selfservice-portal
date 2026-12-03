@@ -343,12 +343,18 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
 }) => {
   const displayFirstName = (customerName || 'there').split(' ')[0];
 
+  /**
+   * Builds the personalized welcome message for Personal Assistant.
+   * When launched from a specific case or service context (e.g., "Ask Personal Assistant"
+   * on an incident card), tailors the greeting to that context; otherwise shows the
+   * standard portal greeting above the 2x2 quick-operation cards.
+   */
   const getInitialGreeting = (name: string, ctx?: VirtualAssistantContext): ChatMessage => {
     if (ctx?.caseNumber) {
       return {
         id: 'greeting-ctx',
         sender: 'assistant',
-        text: `Hi ${name || 'there'}, I’m **Now Assist**. I’ve loaded the context for support case **${ctx.caseNumber}**${ctx.serviceName ? ` (**${ctx.serviceName}**)` : ''}.\n\nPulling the latest status and recommended actions for you now...`,
+        text: `Welcome back, **${name || 'there'}**. I’m your **Personal Assistant**—I’ve loaded support case **${ctx.caseNumber}**${ctx.serviceName ? ` (**${ctx.serviceName}**)` : ''}.\n\nPulling the latest status and recommended next steps for you now...`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
     }
@@ -356,25 +362,35 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
       return {
         id: 'greeting-svc',
         sender: 'assistant',
-        text: `Hi ${name || 'there'}, I’m **Now Assist**. I have **${ctx.serviceName}** loaded in context.\n\nTell me what you’d like to check or troubleshoot for this service, or pick an option below.`,
+        text: `Welcome back, **${name || 'there'}**. I’m your **Personal Assistant**—I have **${ctx.serviceName}** loaded in context.\n\nTell me what you’d like to check or troubleshoot for this service, or pick an option below.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
     }
     return {
       id: 'greeting',
       sender: 'assistant',
-      text: `Hi ${name || 'there'}, I’m **Now Assist**, your virtual support agent.\n\nI can help troubleshoot mobile, fiber, voice, or WAN issues, inspect live circuit health, track orders, or create and update support cases.\n\nHow can I help you today?`,
+      text: `Welcome back, **${name || 'there'}**! I’m your **Personal Assistant**.\n\nI can help you monitor live circuit health, troubleshoot connectivity or mobile issues, track provisioning orders, and manage support cases.\n\nChoose an operation below or ask me anything:`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
   };
 
+  /**
+   * Loads persisted chat state from sessionStorage (isolated per signed-in user).
+   * Automatically upgrades any legacy cached greeting that still mentions "Now Assist"
+   * so returning browser tabs immediately display the Personal Assistant greeting.
+   */
   const persistedRef = useRef<PersistedChatSession | null>(loadPersistedChatSession());
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() =>
-    persistedRef.current?.messages && persistedRef.current.messages.length > 0
-      ? persistedRef.current.messages
-      : [getInitialGreeting(displayFirstName)]
-  );
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    const saved = persistedRef.current?.messages;
+    if (saved && saved.length > 0) {
+      if (saved[0].id === 'greeting' && /Now Assist/i.test(saved[0].text)) {
+        return [getInitialGreeting(displayFirstName), ...saved.slice(1)];
+      }
+      return saved;
+    }
+    return [getInitialGreeting(displayFirstName)];
+  });
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [interactionNumber, setInteractionNumber] = useState<string>(() => persistedRef.current?.interactionNumber || '');
@@ -496,6 +512,14 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
     return { freshId, greeting };
   };
 
+  /**
+   * Core message dispatcher to the ServiceNow `nlq-chat` Scripted REST API.
+   * 1. Appends the user bubble (unless hidden for silent context auto-queries).
+   * 2. Sends the message + last 8 turns of history + Profile Preference feature flags.
+   * 3. Hydrates the assistant response bubble with ui_mode cards (asset_picker,
+   *    deflection_prompt, case_actions, record_cards, live_handoff) and syncs
+   *    any created/updated/resolved cases back into the portal via `b2c_cases_updated`.
+   */
   const sendMessageInternal = async (
     queryText: string,
     options?: {
@@ -716,6 +740,10 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
     sendMessageInternal(queryText);
   };
 
+  /**
+   * Closes the active ServiceNow interaction (action: 'end_session') and reveals
+   * the inline 1-5 star CSAT survey card inside the chat stream.
+   */
   const handleEndSession = async () => {
     if (sessionEnded || loading) return;
     setSessionEnded(true);
@@ -771,7 +799,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
 
   const handleDownloadTranscript = () => {
     const headerLines = [
-      `Now Assist Virtual Agent — Conversation Transcript`,
+      `Personal Assistant — Conversation Transcript`,
       `Session ID: ${interactionNumber || sessionIdRef.current}`,
       `Customer: ${customerName || 'Enterprise User'}`,
       `Exported: ${new Date().toLocaleString()}`,
@@ -779,7 +807,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
       ''
     ];
     const bodyLines = messages.map((m) => {
-      const who = m.sender === 'user' ? (displayFirstName || 'Customer') : 'Now Assist';
+      const who = m.sender === 'user' ? (displayFirstName || 'Customer') : 'Personal Assistant';
       return `[${m.timestamp}] ${who}:\n${m.text}\n`;
     });
     const content = [...headerLines, ...bodyLines].join('\n');
@@ -787,7 +815,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `now-assist-transcript-${interactionNumber || 'session'}.txt`;
+    a.download = `personal-assistant-transcript-${interactionNumber || 'session'}.txt`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -917,13 +945,13 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap min-w-0">
-                <h3 id="now-assist-dialog-title" className="font-bold text-sm tracking-tight text-white whitespace-nowrap">Now Assist</h3>
+                <h3 id="now-assist-dialog-title" className="font-bold text-sm tracking-tight text-white whitespace-nowrap">Personal Assistant</h3>
                 <span className={`text-[10px] font-semibold border px-1.5 sm:px-2 py-0.5 rounded-full leading-none whitespace-nowrap shrink-0 ${
                   isNowAssistMasterActive
                     ? 'bg-[#62D84E]/15 text-[#7AE868] border-[#62D84E]/30'
                     : 'bg-slate-400/20 text-slate-200 border-slate-300/30'
                 }`}>
-                  {isNowAssistMasterActive ? 'Virtual Agent' : 'Disabled'}
+                  {isNowAssistMasterActive ? 'Online' : 'Disabled'}
                 </span>
               </div>
               <p
@@ -1045,7 +1073,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                     </span>
                   )}
                   <span className="text-[11px] font-semibold text-slate-700">
-                    {isUser ? (displayFirstName || 'You') : 'Now Assist'}
+                    {isUser ? (displayFirstName || 'You') : 'Personal Assistant'}
                   </span>
                   <span className="text-[11px] text-slate-600">· {msg.timestamp}</span>
                 </div>
@@ -1066,6 +1094,96 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                     </div>
                   )}
                   {renderFormattedText(msg.text, isUser)}
+                  {/* Quick-Operation Card Grid & Portal Quick Links rendered below the initial greeting */}
+                  {!isUser && msg.id === 'greeting' && isNowAssistMasterActive && (
+                    <div className="mt-3 pt-3 border-t border-slate-100 space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {[
+                          {
+                            title: 'Check Active Cases',
+                            subtitle: 'Open tickets & SLA status',
+                            prompt: 'Summary of open cases',
+                            icon: FileText,
+                            iconBg: 'bg-indigo-50 text-indigo-600'
+                          },
+                          {
+                            title: 'Troubleshoot Service',
+                            subtitle: 'Guided WAN, Fiber & SIM checks',
+                            prompt: 'I need help troubleshooting a service issue',
+                            icon: ShieldCheck,
+                            iconBg: 'bg-emerald-50 text-emerald-600'
+                          },
+                          {
+                            title: 'Inspect Live Circuits',
+                            subtitle: 'WAN, Fiber & Mobile health',
+                            prompt: 'Show my active services and circuit health',
+                            icon: Network,
+                            iconBg: 'bg-sky-50 text-sky-600'
+                          },
+                          {
+                            title: 'Track Orders',
+                            subtitle: 'Provisioning & delivery status',
+                            prompt: 'Show my active orders and delivery status',
+                            icon: Package,
+                            iconBg: 'bg-amber-50 text-amber-600'
+                          }
+                        ].map((op) => {
+                          const Icon = op.icon;
+                          return (
+                            <button
+                              key={op.title}
+                              type="button"
+                              disabled={loading || sessionEnded}
+                              onClick={() => handleSend(op.prompt)}
+                              className="group flex items-center gap-2.5 p-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-white hover:border-[#4F52BD]/45 hover:shadow-xs text-left transition cursor-pointer disabled:opacity-50"
+                            >
+                              <div className={`w-8 h-8 rounded-lg ${op.iconBg} flex items-center justify-center shrink-0`}>
+                                <Icon className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[12px] font-semibold text-[#032D42] group-hover:text-[#4F52BD] truncate">
+                                  {op.title}
+                                </div>
+                                <div className="text-[10.5px] text-slate-500 truncate">
+                                  {op.subtitle}
+                                </div>
+                              </div>
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#4F52BD] shrink-0 transition-transform group-hover:translate-x-0.5" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {onNavigateToPage && (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px]">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Quick links:</span>
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToPage('services')}
+                            className="inline-flex items-center gap-1 font-medium text-[#032D42] hover:text-[#4F52BD] hover:underline cursor-pointer"
+                          >
+                            <span>My Services</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToPage('cases')}
+                            className="inline-flex items-center gap-1 font-medium text-[#032D42] hover:text-[#4F52BD] hover:underline cursor-pointer"
+                          >
+                            <span>Active Cases</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToPage('create-case')}
+                            className="inline-flex items-center gap-1 font-medium text-[#032D42] hover:text-[#4F52BD] hover:underline cursor-pointer"
+                          >
+                            <span>Log New Case</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {msg.isError && msg.retryQuery && !loading && (
                     <div className="mt-2.5 pt-2 border-t border-rose-200/80">
                       <button
@@ -1469,7 +1587,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                 <span className="w-4 h-4 rounded-full bg-gradient-to-br from-[#4F52BD] to-[#7C3AED] flex items-center justify-center">
                   <Sparkles className="w-2.5 h-2.5 text-white animate-spin" />
                 </span>
-                <span className="text-[11px] font-semibold text-slate-600">Now Assist</span>
+                <span className="text-[11px] font-semibold text-slate-600">Personal Assistant</span>
               </div>
               <div className="px-4 py-2.5 bg-white border border-[#E1E6ED] rounded-2xl rounded-tl-xs shadow-2xs flex items-center gap-2">
                 <div className="flex gap-1">
@@ -1477,7 +1595,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                   <span className="w-1.5 h-1.5 rounded-full bg-[#4F52BD] animate-bounce [animation-delay:0.15s]" />
                   <span className="w-1.5 h-1.5 rounded-full bg-[#4F52BD] animate-bounce [animation-delay:0.3s]" />
                 </div>
-                <span className="text-xs text-slate-500 font-medium">Now Assist is analyzing your request...</span>
+                <span className="text-xs text-slate-500 font-medium">Personal Assistant is analyzing your request...</span>
               </div>
             </div>
           )}
@@ -1491,7 +1609,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
               </div>
               <div className="space-y-1">
                 <h4 className="font-bold text-xs text-slate-900">
-                  {csatSubmitted ? 'Thank you for rating your experience!' : 'How satisfied were you with Now Assist today?'}
+                  {csatSubmitted ? 'Thank you for rating your experience!' : 'How satisfied were you with Personal Assistant today?'}
                 </h4>
                 <p className="text-[11px] text-slate-500">
                   {csatSubmitted
@@ -1553,7 +1671,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
               <div className="w-full flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px] text-amber-900">
                 <div className="flex items-center gap-2 min-w-0">
                   <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                  <span className="truncate font-medium">Now Assist is currently disabled in Profile Preferences.</span>
+                  <span className="truncate font-medium">Personal Assistant is currently disabled in Profile Preferences.</span>
                 </div>
                 {onNavigateToPage && (
                   <button
@@ -1595,7 +1713,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
               ref={textareaRef}
               rows={1}
               maxLength={2000}
-              aria-label="Message Now Assist"
+              aria-label="Message Personal Assistant"
               value={input}
               onChange={(e) => {
                 setInput(e.target.value);
@@ -1610,10 +1728,10 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
               }}
               placeholder={
                 !isNowAssistMasterActive
-                  ? 'Now Assist is disabled in Preferences'
+                  ? 'Personal Assistant is disabled in Preferences'
                   : sessionEnded
                   ? 'Conversation ended — Start New Conversation'
-                  : 'Ask Now Assist... (Shift+Enter)'
+                  : 'Ask Personal Assistant... (Shift+Enter)'
               }
               disabled={loading || sessionEnded || !isNowAssistMasterActive}
               className="flex-1 min-w-0 bg-transparent py-1.5 text-[13px] leading-snug resize-none min-h-[30px] max-h-[120px] outline-none focus-visible:outline-none placeholder:text-slate-500 text-[#181C21] disabled:cursor-not-allowed"
@@ -1629,7 +1747,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
           </div>
           <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-600 px-0.5">
             <span className="truncate flex-1 text-center">
-              Now Assist AI can make mistakes. Verify critical network changes.
+              Personal Assistant AI can make mistakes. Verify critical network changes.
             </span>
             {input.length >= 1600 && (
               <span className={`font-mono text-[10.5px] shrink-0 ${input.length >= 1950 ? 'text-rose-700 font-bold' : 'text-slate-600'}`}>

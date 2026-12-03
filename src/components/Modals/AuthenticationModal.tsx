@@ -150,11 +150,11 @@ export const AuthenticationModal: React.FC<AuthenticationModalProps> = ({ onComp
               </div>
               <div className="text-left">
                 <div className="text-3xl sm:text-4xl font-black tracking-tight text-white leading-none flex items-center gap-1.5">
-                  <span>B2C</span>
+                  <span>B2B</span>
                   <span className="bg-gradient-to-r from-teal-300 via-cyan-300 to-sky-200 bg-clip-text text-transparent">SELFCARE</span>
                 </div>
                 <div className="text-[10px] font-bold uppercase tracking-[.3em] text-cyan-300/90 mt-1">
-                  CUSTOMER PORTAL
+                  ENTERPRISE PORTAL
                 </div>
               </div>
             </div>
@@ -205,7 +205,7 @@ export const AuthenticationModal: React.FC<AuthenticationModalProps> = ({ onComp
                 <div>
                   <h2 className="text-2xl sm:text-3xl font-extrabold text-[#092E4C]">Welcome!</h2>
                   <p className="mt-1.5 text-xs text-slate-600 font-medium">
-                    Sign in to access your <strong className="text-[#092E4C] font-extrabold">B2C Selfcare Portal</strong>
+                    Sign in to access your <strong className="text-[#092E4C] font-extrabold">B2B Selfcare Portal</strong>
                   </p>
                 </div>
 
