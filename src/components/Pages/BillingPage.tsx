@@ -218,7 +218,9 @@ export const BillingPage: React.FC<BillingPageProps> = ({
             £8,420.50 <span className="text-xs font-normal text-slate-500">/ mo</span>
           </div>
           <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-            <Badge tone="purple">{portalData.servicesList?.length || 88} Total Assets</Badge>
+            <Badge tone="purple">
+              {(portalData.servicesList?.length || 0)} Total {(portalData.servicesList?.length === 1 ? 'Subscription' : 'Subscriptions')}
+            </Badge>
             <span className="text-[11px] text-slate-500">Fixed + Fleet</span>
           </div>
         </Card>
@@ -674,7 +676,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
               </div>
 
               <div>
-                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2">Contracted Telecom Asset Line Items</h4>
+                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2">Contracted Telecom Subscription Line Items</h4>
                 <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
                   {(portalData.servicesList && portalData.servicesList.length > 0) ? (
                     portalData.servicesList.slice(0, 8).map((svc, idx) => (

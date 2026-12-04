@@ -137,7 +137,7 @@ export const NavigationSidebar: React.FC<NavigationSidebarProps> = ({
         {/* Clean Wayfinding Navigation Tree (No Redundant Action Buttons) */}
         <nav className="space-y-1.5">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 mb-2">
-            Operations & Assets
+            Operations & Subscriptions
           </div>
 
           {navItems.map((item) => {

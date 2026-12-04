@@ -3,7 +3,7 @@
  * ------------------------------------------------------------------
  * Architecture Rule (Zero Custom SN Columns):
  * - All live entity identifiers, accounts, contacts, sites (cmn_location),
- *   installed products (sn_install_base_sold_product), orders/line-items/tasks,
+ *   installed subscriptions (sn_prd_invt_product_inventory), orders/line-items/tasks,
  *   and cases are loaded directly from ServiceNow OOB tables.
  * - Whenever OOB ServiceNow fields (like monthly_recurring_price) are populated
  *   in the database, they ALWAYS take precedence over catalog defaults below.

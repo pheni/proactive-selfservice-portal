@@ -69,6 +69,8 @@ interface ChatMessage {
     summary?: string;
   };
   feedbackGiven?: 'up' | 'down';
+  lastAction?: string;
+  hasOpenCase?: boolean;
   deflectionOffered?: boolean;
   deflectionResolved?: boolean;
   deflectionCaseCreated?: string;
@@ -76,14 +78,27 @@ interface ChatMessage {
   retryQuery?: string;
 }
 
+export interface SelectedCaseContext {
+  number: string;
+  short_description?: string;
+  status?: string;
+  priority?: string;
+}
+
 interface ServiceNowAutonomousNLQChatProps {
   isOpen: boolean;
   onClose: () => void;
   customerName?: string;
   customerEmail?: string;
+  userName?: string;
+  accountName?: string;
+  activePage?: PageType;
+  selectedCase?: SelectedCaseContext;
   initialContext?: VirtualAssistantContext;
   contextTriggerId?: number;
   onNavigateToPage?: (page: PageType, param?: string) => void;
+  onOpenCaseInSupportCenter?: (caseNumber: string) => void;
+  onCaseMutated?: () => void;
 }
 
 const isSafeHttpUrl = (raw: string) => /^https?:\/\/[^\s"'<>]+$/i.test(raw.trim());
@@ -337,11 +352,344 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
   onClose,
   customerName = '',
   customerEmail = '',
+  userName = '',
+  accountName = 'Enterprise Account',
+  activePage = 'dashboard',
+  selectedCase,
   initialContext,
   contextTriggerId = 0,
-  onNavigateToPage
+  onNavigateToPage,
+  onOpenCaseInSupportCenter,
+  onCaseMutated
 }) => {
-  const displayFirstName = (customerName || 'there').split(' ')[0];
+  const displayFirstName = ((userName || customerName || 'there').trim().split(' ')[0]) || 'there';
+  const resolvedAccountName = (accountName || 'Enterprise Account').trim();
+
+  const getPageContextConfig = (
+    page: string,
+    selCase?: SelectedCaseContext,
+    acct = resolvedAccountName,
+    first = displayFirstName
+  ): {
+    bannerText: string;
+    statusBadge?: string;
+    greetingText: string;
+    chips: string[];
+    quickCards: Array<{
+      title: string;
+      subtitle: string;
+      prompt: string;
+      icon: React.ComponentType<{ className?: string }>;
+      iconBg: string;
+    }>;
+  } => {
+    if (page === 'case-detail' && selCase?.number) {
+      const cleanTitle = String(selCase.short_description || '')
+        .replace(/^[a-f0-9]{32}:\s*/i, '')
+        .replace(/[:\-\s]*\bundefined\b/gi, '')
+        .trim();
+      const caseNum = selCase.number;
+      return {
+        bannerText: cleanTitle ? `Ticket ${caseNum} · ${cleanTitle}` : `Ticket ${caseNum}`,
+        statusBadge: selCase.status || undefined,
+        greetingText: `Hi ${first}, I've loaded case **${caseNum}**. Would you like to check the latest NOC update, add a comment, or update its status?`,
+        chips: [
+          `View ${caseNum} details`,
+          `Add an update to ${caseNum}`,
+          'Check latest NOC update',
+          `Mark ${caseNum} resolved`
+        ],
+        quickCards: [
+          {
+            title: 'Case Summary',
+            subtitle: 'Status, priority & details',
+            prompt: `View ${caseNum} details`,
+            icon: FileText,
+            iconBg: 'bg-indigo-50 text-indigo-600'
+          },
+          {
+            title: 'Add Update',
+            subtitle: 'Post a comment to NOC',
+            prompt: `Add an update to ${caseNum}`,
+            icon: Send,
+            iconBg: 'bg-sky-50 text-sky-600'
+          },
+          {
+            title: 'NOC Status',
+            subtitle: 'Latest engineer notes',
+            prompt: `Check latest NOC update for ${caseNum}`,
+            icon: ShieldCheck,
+            iconBg: 'bg-teal-50 text-teal-600'
+          },
+          {
+            title: 'Resolve Case',
+            subtitle: `Mark ${caseNum} resolved`,
+            prompt: `Mark ${caseNum} resolved`,
+            icon: CheckCircle2,
+            iconBg: 'bg-emerald-50 text-emerald-600'
+          }
+        ]
+      };
+    }
+
+    if (page === 'services' || page === 'service-detail') {
+      return {
+        bannerText: `Subscriptions & Service Health · ${acct}`,
+        greetingText: `Hi ${first}, I see your 10 active subscriptions across WAN, Fiber, Voice, and Mobile. Which service would you like to check or troubleshoot?`,
+        chips: [
+          'Troubleshoot a service',
+          'Check my subscriptions',
+          'Report a connection issue',
+          'Show my open cases'
+        ],
+        quickCards: [
+          {
+            title: 'Troubleshoot',
+            subtitle: 'Fix a circuit or SIM issue',
+            prompt: 'I need help troubleshooting a service issue',
+            icon: ShieldCheck,
+            iconBg: 'bg-emerald-50 text-emerald-600'
+          },
+          {
+            title: 'All Services',
+            subtitle: 'Inspect 10 active subscriptions',
+            prompt: 'Check my subscriptions',
+            icon: Network,
+            iconBg: 'bg-sky-50 text-sky-600'
+          },
+          {
+            title: 'Service Health',
+            subtitle: 'Check SLA & degraded lines',
+            prompt: 'Check service health and degraded circuits',
+            icon: CheckCircle2,
+            iconBg: 'bg-teal-50 text-teal-600'
+          },
+          {
+            title: 'Report Issue',
+            subtitle: 'Open a new service ticket',
+            prompt: 'I want to report a connection issue',
+            icon: AlertCircle,
+            iconBg: 'bg-rose-50 text-rose-600'
+          }
+        ]
+      };
+    }
+
+    if (page === 'orders') {
+      return {
+        bannerText: `Orders & Provisioning · ${acct}`,
+        greetingText: `Hi ${first}, I can track delivery milestones, hardware dispatch, and provisioning progress for your active orders.`,
+        chips: [
+          'Track my orders',
+          'Check in-progress orders',
+          'Check delivery milestones',
+          'Speak to a live agent'
+        ],
+        quickCards: [
+          {
+            title: 'All Orders',
+            subtitle: 'View status of all 10 orders',
+            prompt: 'Track my orders',
+            icon: Package,
+            iconBg: 'bg-amber-50 text-amber-600'
+          },
+          {
+            title: 'In Progress',
+            subtitle: 'Check active rollouts',
+            prompt: 'Show orders currently in progress',
+            icon: Clock,
+            iconBg: 'bg-sky-50 text-sky-600'
+          },
+          {
+            title: 'Milestones',
+            subtitle: 'Delivery & install stages',
+            prompt: 'Check delivery milestones for my orders',
+            icon: CheckCircle2,
+            iconBg: 'bg-emerald-50 text-emerald-600'
+          },
+          {
+            title: 'Order Help',
+            subtitle: 'Ask about a delivery delay',
+            prompt: 'I have a question about an order delay',
+            icon: AlertCircle,
+            iconBg: 'bg-indigo-50 text-indigo-600'
+          }
+        ]
+      };
+    }
+
+    if (page === 'cases' || page === 'support' || page === 'create-case' || page === 'closed-case') {
+      return {
+        bannerText: 'Support Center · Active & Closed Cases',
+        greetingText: `Hi ${first}, I can check live NOC updates on your open support cases, post a comment, or help report a new issue.`,
+        chips: [
+          'Show my open cases',
+          'Add an update to a case',
+          'Report a new issue',
+          'Speak to a live agent'
+        ],
+        quickCards: [
+          {
+            title: 'Open Cases',
+            subtitle: 'View active account tickets',
+            prompt: 'Show my open cases',
+            icon: FileText,
+            iconBg: 'bg-indigo-50 text-indigo-600'
+          },
+          {
+            title: 'Update Case',
+            subtitle: 'Add comment or details',
+            prompt: 'I want to add an update to an open case',
+            icon: Send,
+            iconBg: 'bg-sky-50 text-sky-600'
+          },
+          {
+            title: 'Escalate Case',
+            subtitle: 'Raise ticket priority',
+            prompt: 'I need to escalate an open support case',
+            icon: AlertCircle,
+            iconBg: 'bg-amber-50 text-amber-600'
+          },
+          {
+            title: 'New Ticket',
+            subtitle: 'Report a new service issue',
+            prompt: 'I want to report a new issue',
+            icon: ShieldCheck,
+            iconBg: 'bg-emerald-50 text-emerald-600'
+          }
+        ]
+      };
+    }
+
+    if (page === 'billing') {
+      return {
+        bannerText: `Billing & Contracted Subscriptions · ${acct}`,
+        greetingText: `Hi ${first}, I can help review your monthly statement, contracted subscription charges, or raise a billing inquiry.`,
+        chips: [
+          'Check my subscriptions',
+          'Open a billing inquiry',
+          'Track my orders',
+          'Speak to a live agent'
+        ],
+        quickCards: [
+          {
+            title: 'Active Plans',
+            subtitle: 'View 10 contracted services',
+            prompt: 'Check my subscriptions',
+            icon: Network,
+            iconBg: 'bg-sky-50 text-sky-600'
+          },
+          {
+            title: 'MRR Summary',
+            subtitle: 'Review recurring charges',
+            prompt: 'Show my contracted subscriptions and monthly charges',
+            icon: FileText,
+            iconBg: 'bg-indigo-50 text-indigo-600'
+          },
+          {
+            title: 'Billing Query',
+            subtitle: 'Raise an invoice question',
+            prompt: 'I want to open a billing inquiry',
+            icon: AlertCircle,
+            iconBg: 'bg-amber-50 text-amber-600'
+          },
+          {
+            title: 'Order Billing',
+            subtitle: 'Check new order MRC',
+            prompt: 'Track my orders',
+            icon: Package,
+            iconBg: 'bg-emerald-50 text-emerald-600'
+          }
+        ]
+      };
+    }
+
+    if (page === 'account' || page === 'sites') {
+      return {
+        bannerText: `Account & Sites · ${acct}`,
+        greetingText: `Hi ${first}, I can check active subscriptions, open incidents, or delivery orders across your enterprise sites.`,
+        chips: [
+          'Check my subscriptions',
+          'Show my open cases',
+          'Track my orders',
+          'Speak to a live agent'
+        ],
+        quickCards: [
+          {
+            title: 'Site Services',
+            subtitle: 'Subscriptions by location',
+            prompt: 'Check my subscriptions',
+            icon: Network,
+            iconBg: 'bg-sky-50 text-sky-600'
+          },
+          {
+            title: 'Site Incidents',
+            subtitle: 'Open cases across sites',
+            prompt: 'Show my open cases',
+            icon: FileText,
+            iconBg: 'bg-indigo-50 text-indigo-600'
+          },
+          {
+            title: 'Site Orders',
+            subtitle: 'Deliveries by site',
+            prompt: 'Track my orders',
+            icon: Package,
+            iconBg: 'bg-amber-50 text-amber-600'
+          },
+          {
+            title: 'Live Support',
+            subtitle: 'Speak with account team',
+            prompt: 'Speak to a live agent',
+            icon: Headphones,
+            iconBg: 'bg-emerald-50 text-emerald-600'
+          }
+        ]
+      };
+    }
+
+    return {
+      bannerText: `Account Overview · ${acct}`,
+      greetingText: `Welcome back, **${first}**. How can I help with **${acct}** today—would you like to check open cases, subscriptions, or active orders?`,
+      chips: [
+        'Summary of open cases',
+        'Check my subscriptions',
+        'Track my orders',
+        'Troubleshoot a service'
+      ],
+      quickCards: [
+        {
+          title: 'Open Cases',
+          subtitle: 'View active support tickets',
+          prompt: 'Show my open cases',
+          icon: FileText,
+          iconBg: 'bg-indigo-50 text-indigo-600'
+        },
+        {
+          title: 'Troubleshoot',
+          subtitle: 'Guided service health check',
+          prompt: 'I need help troubleshooting a service issue',
+          icon: ShieldCheck,
+          iconBg: 'bg-emerald-50 text-emerald-600'
+        },
+        {
+          title: 'Subscriptions',
+          subtitle: 'View all 10 active services',
+          prompt: 'Check my subscriptions',
+          icon: Network,
+          iconBg: 'bg-sky-50 text-sky-600'
+        },
+        {
+          title: 'Track Orders',
+          subtitle: 'Check provisioning & delivery',
+          prompt: 'Track my orders',
+          icon: Package,
+          iconBg: 'bg-amber-50 text-amber-600'
+        }
+      ]
+    };
+  };
+
+  const pageConfig = getPageContextConfig(activePage, selectedCase, resolvedAccountName, displayFirstName);
 
   /**
    * Builds the personalized welcome message for Personal Assistant.
@@ -350,11 +698,20 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
    * standard portal greeting above the 2x2 quick-operation cards.
    */
   const getInitialGreeting = (name: string, ctx?: VirtualAssistantContext): ChatMessage => {
+    if (ctx?.caseNumbers && ctx.caseNumbers.length > 1) {
+      return {
+        id: 'greeting-ctx-multi',
+        sender: 'assistant',
+        text: `Welcome back, **${name || 'there'}**. I’m your **Personal Assistant**—I’ve loaded your **${ctx.caseNumbers.length} active P1/P2 account cases** (${ctx.caseNumbers.join(', ')}).\n\nPulling their live status and details now...`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+    }
     if (ctx?.caseNumber) {
+      const cleanSvc = String(ctx.serviceName || '').replace(/^[a-f0-9]{32}:\s*/i, '').trim();
       return {
         id: 'greeting-ctx',
         sender: 'assistant',
-        text: `Welcome back, **${name || 'there'}**. I’m your **Personal Assistant**—I’ve loaded support case **${ctx.caseNumber}**${ctx.serviceName ? ` (**${ctx.serviceName}**)` : ''}.\n\nPulling the latest status and recommended next steps for you now...`,
+        text: `Welcome back, **${name || 'there'}**. I’m your **Personal Assistant**—I’ve loaded support case **${ctx.caseNumber}**${cleanSvc ? ` (**${cleanSvc}**)` : ''}.\n\nPulling the latest status and recommended next steps for you now...`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
     }
@@ -366,10 +723,12 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
     }
+    const cfg = getPageContextConfig(activePage, selectedCase, resolvedAccountName, name || displayFirstName);
     return {
       id: 'greeting',
       sender: 'assistant',
-      text: `Welcome back, **${name || 'there'}**! I’m your **Personal Assistant**.\n\nI can help you monitor live circuit health, troubleshoot connectivity or mobile issues, track provisioning orders, and manage support cases.\n\nChoose an operation below or ask me anything:`,
+      text: cfg.greetingText,
+      suggestedPrompts: cfg.chips,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
   };
@@ -379,7 +738,10 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
    * Automatically upgrades any legacy cached greeting that still mentions "Now Assist"
    * so returning browser tabs immediately display the Personal Assistant greeting.
    */
-  const persistedRef = useRef<PersistedChatSession | null>(loadPersistedChatSession());
+  const rawPersisted = loadPersistedChatSession();
+  const persistedRef = useRef<PersistedChatSession | null>(
+    rawPersisted?.sessionEnded ? null : rawPersisted
+  );
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     const saved = persistedRef.current?.messages;
@@ -431,7 +793,8 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
     const nextKey = getChatStorageKey();
     if (nextKey !== storageKeyRef.current) {
       storageKeyRef.current = nextKey;
-      const saved = loadPersistedChatSession();
+      const rawSaved = loadPersistedChatSession();
+      const saved = rawSaved?.sessionEnded ? null : rawSaved;
       sessionIdRef.current = saved?.sessionId || `portal-chat-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
       setMessages(saved?.messages && saved.messages.length > 0 ? saved.messages : [getInitialGreeting(displayFirstName)]);
       setInteractionNumber(saved?.interactionNumber || '');
@@ -481,9 +844,14 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
 
   useEffect(() => {
     if (feedRef.current) {
-      feedRef.current.scrollTop = feedRef.current.scrollHeight;
+      if (messages.length <= 1) {
+        feedRef.current.scrollTop = 0;
+        setShowJumpToLatest(false);
+      } else {
+        feedRef.current.scrollTop = feedRef.current.scrollHeight;
+      }
     }
-  }, [messages, loading, sessionEnded]);
+  }, [messages, loading, sessionEnded, activePage, isOpen]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -529,7 +897,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
       overrideInteractionSysId?: string;
     }
   ) => {
-    if (!queryText.trim() || !isNowAssistMasterActive) return;
+    if (!queryText.trim() || !isNowAssistMasterActive || loading) return;
 
     const currentHistory = options?.baseMessages || messages;
     const activeSessionId = options?.overrideSessionId || sessionIdRef.current;
@@ -542,7 +910,10 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
         text: queryText,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
-      setMessages((prev) => [...prev, userMsg]);
+      setMessages((prev) => [
+        ...prev.map((m) => (m.suggestedPrompts || m.caseActions ? { ...m, suggestedPrompts: undefined, caseActions: undefined } : m)),
+        userMsg
+      ]);
     }
     setInput('');
     if (textareaRef.current) {
@@ -620,6 +991,12 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
 
         const isDeflectionResolved = Boolean(resultData.deflection_resolved || resultData.tool_executed === 'logDeflection');
         const createdCaseNum = resultData.case_number || (resultData.case_created ? resultData.case_number : undefined);
+        const actionCaseNum = createdCaseNum || (
+          resultData.focused_case_number &&
+          ['case_viewed', 'comment_added', 'priority_updated', 'case_resolved'].includes(String(resultData.last_action || ''))
+            ? resultData.focused_case_number
+            : undefined
+        );
 
         if (isDeflectionResolved) {
           setMessages((prev) =>
@@ -633,7 +1010,8 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
           );
         }
 
-        if (resultData.case_created || resultData.priority_updated || resultData.case_resolved || resultData.tool_executed === 'updateCasePriority' || resultData.tool_executed === 'resolveOrCloseCase') {
+        if (resultData.case_created || resultData.priority_updated || resultData.case_resolved || resultData.comment_added || resultData.tool_executed === 'createCase' || resultData.tool_executed === 'addCaseComment' || resultData.tool_executed === 'updateCasePriority' || resultData.tool_executed === 'resolveOrCloseCase') {
+          onCaseMutated?.();
           Promise.all([
             serviceNowRestService.fetchActiveCases(10, true),
             serviceNowRestService.fetchServices()
@@ -670,9 +1048,11 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
           records: resultData.records,
           handoffTriggered: Boolean(resultData.handoff_triggered),
           handoffDetails: resultData.handoff_details,
+          lastAction: resultData.last_action || undefined,
+          hasOpenCase: resultData.has_open_case !== undefined ? Boolean(resultData.has_open_case) : undefined,
           deflectionOffered: Boolean(resultData.deflection_offered),
           deflectionResolved: isDeflectionResolved,
-          deflectionCaseCreated: createdCaseNum
+          deflectionCaseCreated: actionCaseNum
         };
         setMessages((prev) => [...prev, assistantMsg]);
       } else {
@@ -719,11 +1099,19 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
     if (!isOpen || !contextTriggerId || contextTriggerId === lastHandledTriggerRef.current) return;
     lastHandledTriggerRef.current = contextTriggerId;
 
-    if (initialContext && (initialContext.caseNumber || initialContext.serviceName)) {
+    if (initialContext && (initialContext.caseNumber || (initialContext.caseNumbers && initialContext.caseNumbers.length > 0) || initialContext.serviceName)) {
       const { freshId, greeting } = resetChatSession(initialContext);
 
-      if (initialContext.caseNumber && isNowAssistMasterActive) {
-        const autoQuery = `Check live status and details for support case ${initialContext.caseNumber}${initialContext.serviceName ? ` regarding ${initialContext.serviceName}` : ''}`;
+      if (isNowAssistMasterActive && initialContext.caseNumbers && initialContext.caseNumbers.length > 1) {
+        const autoQuery = `Show active P1/P2 account cases: ${initialContext.caseNumbers.join(', ')}`;
+        sendMessageInternal(autoQuery, {
+          hideUserBubble: true,
+          baseMessages: [greeting],
+          overrideSessionId: freshId,
+          overrideInteractionSysId: ''
+        });
+      } else if (initialContext.caseNumber && isNowAssistMasterActive) {
+        const autoQuery = `Check live status and details for support case ${initialContext.caseNumber}`;
         sendMessageInternal(autoQuery, {
           hideUserBubble: true,
           baseMessages: [greeting],
@@ -733,6 +1121,30 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
       }
     }
   }, [isOpen, contextTriggerId, initialContext, isNowAssistMasterActive]);
+
+  // Keep page-aware welcome banner, greeting, quick cards, and starter chips synced when no user conversation is active
+  useEffect(() => {
+    const hasExplicitInitialCtx = Boolean(
+      initialContext?.caseNumber ||
+      (initialContext?.caseNumbers && initialContext.caseNumbers.length > 0) ||
+      initialContext?.serviceName
+    );
+    const hasUserMessages = messages.some((m) => m.sender === 'user');
+    if (loading || sessionEnded || hasExplicitInitialCtx || hasUserMessages) return;
+
+    setActiveContext(undefined);
+    setMessages([getInitialGreeting(displayFirstName, undefined)]);
+  }, [
+    isOpen,
+    activePage,
+    selectedCase?.number,
+    selectedCase?.short_description,
+    selectedCase?.status,
+    selectedCase?.priority,
+    initialContext,
+    resolvedAccountName,
+    displayFirstName
+  ]);
 
   const handleSend = (textToSend?: string) => {
     const queryText = (textToSend || input).trim();
@@ -822,11 +1234,15 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
     URL.revokeObjectURL(url);
   };
 
+  const isHex32 = (v?: string) => /^[a-f0-9]{32}$/i.test(String(v || '').trim());
+
   const handleAssetSelect = (asset: CandidateAsset, msgId: string) => {
+    const cleanId = !isHex32(asset.number) ? asset.number : asset.name;
+    const cleanTitle = asset.name && asset.name !== cleanId ? asset.name : '';
     setMessages((prev) =>
-      prev.map((m) => (m.id === msgId ? { ...m, selectedAsset: asset.number } : m))
+      prev.map((m) => (m.id === msgId ? { ...m, selectedAsset: cleanId } : m))
     );
-    const selectionPrompt = `The issue is occurring on ${asset.number} (${asset.phone ? asset.phone + ' - ' : ''}${asset.name}).`;
+    const selectionPrompt = `Troubleshoot ${cleanId}${cleanTitle ? ` (${asset.phone ? asset.phone + ' - ' : ''}${cleanTitle})` : ''}`;
     handleSend(selectionPrompt);
   };
 
@@ -877,18 +1293,30 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
     }
   };
 
-  const handleDeflectionResolved = (msgId: string) => {
+  const handleDeflectionResolved = (msgId: string, hasOpenCase?: boolean) => {
+    const selectedSvc =
+      [...messages].reverse().find((m) => m.selectedAsset)?.selectedAsset ||
+      activeContext?.serviceName ||
+      'this service';
+    if (hasOpenCase === false) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, deflectionOffered: false } : m))
+      );
+      handleSend(`Everything is working fine on ${selectedSvc}, no case needed`);
+      return;
+    }
     setMessages((prev) =>
       prev.map((m) => (m.id === msgId ? { ...m, deflectionResolved: true } : m))
     );
     handleSend('Yes, the diagnostic steps resolved my issue! Please log this self-service resolution.');
   };
 
-  const handleDeflectionOpenCase = (msgId: string) => {
-    setMessages((prev) =>
-      prev.map((m) => (m.id === msgId ? { ...m, deflectionCaseCreated: 'pending' } : m))
-    );
-    handleSend('The troubleshooting steps did not resolve the issue. Please open a support case for this connection.');
+  const handleDeflectionOpenCase = () => {
+    const selectedSvc =
+      [...messages].reverse().find((m) => m.selectedAsset)?.selectedAsset ||
+      activeContext?.serviceName ||
+      'this service';
+    handleSend(`I still have an issue with ${selectedSvc} and want to open a support case`);
   };
 
   if (!isOpen) return null;
@@ -912,21 +1340,16 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
         'Speak to a live agent'
       ]
     : [
-        'Summary of open cases',
-        'Critical P1 outages',
-        'Active WAN & Fiber circuits',
-        'Speak to a live agent'
+        ...pageConfig.chips
       ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-[#0B1926]/55 backdrop-blur-xs animate-in fade-in duration-150">
-      {/* Premium Virtual Agent Chat Window */}
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="now-assist-dialog-title"
-        className="relative w-full sm:max-w-[620px] h-[100dvh] sm:h-[min(680px,90vh)] bg-[#F5F6F8] rounded-none sm:rounded-2xl shadow-[0_20px_60px_-15px_rgba(3,45,66,0.45)] border-0 sm:border sm:border-[#D4DCE6] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
-      >
+    <div
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby="now-assist-dialog-title"
+      className="fixed bottom-5 right-5 z-40 w-[calc(100vw-2rem)] sm:w-[440px] h-[min(620px,82vh)] bg-[#F5F6F8] rounded-2xl shadow-[0_20px_60px_-15px_rgba(3,45,66,0.45)] border border-[#D4DCE6] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200"
+    >
         
         {/* Polaris Header */}
         <div className="bg-[#032D42] px-3.5 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2 text-white shrink-0 border-b border-[#0D415A]">
@@ -1009,23 +1432,33 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
           </div>
         </div>
 
-        {/* Active Ticket / Service Context Strip */}
-        {activeContext && (activeContext.caseNumber || activeContext.serviceName) && (
-          <div className="bg-[#EDF2F7] border-b border-[#D8E1EB] px-4 py-2 flex items-center justify-between gap-2 text-[11px] shrink-0">
-            <div className="flex items-center gap-2 min-w-0 text-[#032D42]">
-              <FileText className="w-3.5 h-3.5 text-[#4F52BD] shrink-0" />
-              <span className="font-semibold truncate">
-                {activeContext.caseNumber ? `Ticket ${activeContext.caseNumber}` : 'Service Context'}
-                {activeContext.serviceName ? ` · ${activeContext.serviceName}` : ''}
-              </span>
-            </div>
-            {activeContext.status && (
-              <span className="text-[10px] font-bold bg-white text-[#032D42] border border-[#CBD5E1] px-2 py-0.5 rounded-full shrink-0">
-                {activeContext.status}
-              </span>
-            )}
+        {/* Active Ticket / Service / Page Context Strip */}
+        <div className="bg-[#EDF2F7] border-b border-[#D8E1EB] px-4 py-2 flex items-center justify-between gap-2 text-[11px] shrink-0">
+          <div className="flex items-center gap-2 min-w-0 text-[#032D42]">
+            <FileText className="w-3.5 h-3.5 text-[#4F52BD] shrink-0" />
+            <span className="font-semibold truncate">
+              {activeContext && (activeContext.caseNumber || (activeContext.caseNumbers && activeContext.caseNumbers.length > 0) || activeContext.serviceName)
+                ? (
+                    <>
+                      {activeContext.caseNumbers && activeContext.caseNumbers.length > 1
+                        ? `${activeContext.caseNumbers.length} Active P1/P2 Account Cases`
+                        : activeContext.caseNumber
+                        ? `Ticket ${activeContext.caseNumber}`
+                        : 'Service Context'}
+                      {!(activeContext.caseNumbers && activeContext.caseNumbers.length > 1) && activeContext.serviceName
+                        ? ` · ${String(activeContext.serviceName).replace(/^[a-f0-9]{32}:\s*/i, '').trim()}`
+                        : ''}
+                    </>
+                  )
+                : pageConfig.bannerText}
+            </span>
           </div>
-        )}
+          {(activeContext?.status || (!(activeContext?.caseNumber || (activeContext?.caseNumbers && activeContext?.caseNumbers.length > 0) || activeContext?.serviceName) && pageConfig.statusBadge)) && (
+            <span className="text-[10px] font-bold bg-white text-[#032D42] border border-[#CBD5E1] px-2 py-0.5 rounded-full shrink-0">
+              {activeContext?.status || pageConfig.statusBadge}
+            </span>
+          )}
+        </div>
 
         {/* Chat Stream Canvas */}
         <div
@@ -1098,36 +1531,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                   {!isUser && msg.id === 'greeting' && isNowAssistMasterActive && (
                     <div className="mt-3 pt-3 border-t border-slate-100 space-y-2.5">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {[
-                          {
-                            title: 'Check Active Cases',
-                            subtitle: 'Open tickets & SLA status',
-                            prompt: 'Summary of open cases',
-                            icon: FileText,
-                            iconBg: 'bg-indigo-50 text-indigo-600'
-                          },
-                          {
-                            title: 'Troubleshoot Service',
-                            subtitle: 'Guided WAN, Fiber & SIM checks',
-                            prompt: 'I need help troubleshooting a service issue',
-                            icon: ShieldCheck,
-                            iconBg: 'bg-emerald-50 text-emerald-600'
-                          },
-                          {
-                            title: 'Inspect Live Circuits',
-                            subtitle: 'WAN, Fiber & Mobile health',
-                            prompt: 'Show my active services and circuit health',
-                            icon: Network,
-                            iconBg: 'bg-sky-50 text-sky-600'
-                          },
-                          {
-                            title: 'Track Orders',
-                            subtitle: 'Provisioning & delivery status',
-                            prompt: 'Show my active orders and delivery status',
-                            icon: Package,
-                            iconBg: 'bg-amber-50 text-amber-600'
-                          }
-                        ].map((op) => {
+                        {pageConfig.quickCards.map((op) => {
                           const Icon = op.icon;
                           return (
                             <button
@@ -1135,53 +1539,23 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                               type="button"
                               disabled={loading || sessionEnded}
                               onClick={() => handleSend(op.prompt)}
-                              className="group flex items-center gap-2.5 p-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-white hover:border-[#4F52BD]/45 hover:shadow-xs text-left transition cursor-pointer disabled:opacity-50"
+                              className="group flex items-start gap-2 p-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-white hover:border-[#4F52BD]/45 hover:shadow-xs text-left transition cursor-pointer disabled:opacity-50"
                             >
-                              <div className={`w-8 h-8 rounded-lg ${op.iconBg} flex items-center justify-center shrink-0`}>
-                                <Icon className="w-4 h-4" />
+                              <div className={`w-7 h-7 rounded-lg ${op.iconBg} flex items-center justify-center shrink-0 mt-0.5`}>
+                                <Icon className="w-3.5 h-3.5" />
                               </div>
                               <div className="min-w-0 flex-1">
-                                <div className="text-[12px] font-semibold text-[#032D42] group-hover:text-[#4F52BD] truncate">
+                                <div className="text-xs font-semibold text-[#032D42] group-hover:text-[#4F52BD] leading-tight line-clamp-1">
                                   {op.title}
                                 </div>
-                                <div className="text-[10.5px] text-slate-500 truncate">
+                                <div className="text-[11px] text-slate-500 leading-snug line-clamp-2 whitespace-normal mt-0.5">
                                   {op.subtitle}
                                 </div>
                               </div>
-                              <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#4F52BD] shrink-0 transition-transform group-hover:translate-x-0.5" />
                             </button>
                           );
                         })}
                       </div>
-                      {onNavigateToPage && (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px]">
-                          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Quick links:</span>
-                          <button
-                            type="button"
-                            onClick={() => onNavigateToPage('services')}
-                            className="inline-flex items-center gap-1 font-medium text-[#032D42] hover:text-[#4F52BD] hover:underline cursor-pointer"
-                          >
-                            <span>My Services</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onNavigateToPage('cases')}
-                            className="inline-flex items-center gap-1 font-medium text-[#032D42] hover:text-[#4F52BD] hover:underline cursor-pointer"
-                          >
-                            <span>Active Cases</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onNavigateToPage('create-case')}
-                            className="inline-flex items-center gap-1 font-medium text-[#032D42] hover:text-[#4F52BD] hover:underline cursor-pointer"
-                          >
-                            <span>Log New Case</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </button>
-                        </div>
-                      )}
                     </div>
                   )}
                   {msg.isError && msg.retryQuery && !loading && (
@@ -1220,11 +1594,12 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                       </div>
                       <div className="grid grid-cols-1 gap-1.5">
                         {visibleAssets.map((asset) => {
-                          const isSelected = msg.selectedAsset === asset.number;
+                          const displayId = !isHex32(asset.number) ? asset.number : asset.name;
+                          const isSelected = msg.selectedAsset === asset.number || msg.selectedAsset === displayId;
                           const isMobile = asset.category?.toLowerCase().includes('mobile');
                           return (
                             <button
-                              key={asset.number}
+                              key={asset.sys_id || asset.number}
                               type="button"
                               disabled={Boolean(msg.selectedAsset) || sessionEnded}
                               onClick={() => handleAssetSelect(asset, msg.id)}
@@ -1244,14 +1619,16 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                                 </div>
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="font-mono font-bold text-xs text-[#032D42]">{asset.number}</span>
+                                    <span className="font-mono font-bold text-xs text-[#032D42]">{displayId}</span>
                                     {asset.device && (
                                       <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-medium leading-none">
                                         {asset.device.split(' ')[0]}
                                       </span>
                                     )}
                                   </div>
-                                  <div className="text-xs font-medium text-slate-800 truncate">{asset.name}</div>
+                                  {asset.name && asset.name !== displayId && (
+                                    <div className="text-xs font-medium text-slate-800 truncate">{asset.name}</div>
+                                  )}
                                   <div className="text-[11px] text-slate-500 truncate">
                                     {asset.phone ? `${asset.phone} · ` : ''}{asset.location}
                                   </div>
@@ -1318,7 +1695,7 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                         <div className="p-2.5 rounded-lg bg-white border border-slate-200/80 text-[11.5px] text-slate-700 leading-relaxed">
                           <div className="font-bold text-[10px] uppercase tracking-wider text-[#4F52BD] mb-1 flex items-center gap-1">
                             <Sparkles className="w-3 h-3" />
-                            Now Assist Chat Summary
+                            Personal Assistant Chat Summary
                           </div>
                           {msg.handoffDetails.summary}
                         </div>
@@ -1376,7 +1753,13 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                               key={rIdx}
                               type="button"
                               disabled={loading || sessionEnded}
-                              onClick={() => handleRecordClick(rec)}
+                              onClick={() => {
+                                if (isCaseRec && msg.deflectionCaseCreated && onOpenCaseInSupportCenter && /^CS\d+/i.test(rec.number || '')) {
+                                  onOpenCaseInSupportCenter(rec.number);
+                                } else {
+                                  handleRecordClick(rec);
+                                }
+                              }}
                               className="w-full p-2.5 rounded-xl bg-[#F8FAFC] hover:bg-white border border-[#D5DCE4] hover:border-[#4F52BD] text-left transition-all flex items-center justify-between gap-2.5 cursor-pointer group shadow-2xs disabled:opacity-60"
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
@@ -1480,19 +1863,19 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                   )}
 
                   {/* Virtual Agent Action Prompt Pills */}
-                  {!isUser && msg.deflectionOffered && !msg.deflectionResolved && !msg.deflectionCaseCreated && !sessionEnded && (
+                  {!isUser && msg.deflectionOffered && !msg.deflectionResolved && !msg.deflectionCaseCreated && !msg.caseActions?.length && !sessionEnded && (
                     <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => handleDeflectionResolved(msg.id)}
+                        onClick={() => handleDeflectionResolved(msg.id, msg.hasOpenCase)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-[#ECFDF5] border border-[#10B981] text-[#047857] text-xs font-semibold transition cursor-pointer shadow-2xs"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Resolved my issue</span>
+                        <span>{msg.hasOpenCase === false ? 'No issue — All good' : 'Resolved my issue'}</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeflectionOpenCase(msg.id)}
+                        onClick={() => handleDeflectionOpenCase()}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-[#FFF1F2] border border-[#E11D48]/60 text-[#BE123C] text-xs font-semibold transition cursor-pointer shadow-2xs"
                       >
                         <AlertCircle className="w-3.5 h-3.5" />
@@ -1509,16 +1892,39 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                     </div>
                   )}
 
-                  {/* Case Escalated Banner */}
-                  {!isUser && msg.deflectionCaseCreated && (
-                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center gap-1.5 text-[11px] font-semibold text-[#4F52BD]">
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Support Case Created: {msg.deflectionCaseCreated}</span>
+                  {/* Action-Typed Clickable Case Badge (opens case in Support Center) */}
+                  {!isUser && msg.deflectionCaseCreated && msg.deflectionCaseCreated !== 'pending' && (
+                    <div className="mt-2.5 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onOpenCaseInSupportCenter && /^CS\d+/i.test(msg.deflectionCaseCreated || '')) {
+                            onOpenCaseInSupportCenter(msg.deflectionCaseCreated!);
+                          } else if (onNavigateToPage) {
+                            onNavigateToPage('cases');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#EEF2FF] hover:bg-[#E0E7FF] text-[11px] font-semibold text-[#4F52BD] hover:text-[#3B3E9E] transition cursor-pointer"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>
+                          {msg.lastAction === 'case_created'
+                            ? `Support Case Created: ${msg.deflectionCaseCreated}`
+                            : msg.lastAction === 'comment_added'
+                            ? `Comment Added to Case: ${msg.deflectionCaseCreated}`
+                            : msg.lastAction === 'priority_updated'
+                            ? `Priority Updated: ${msg.deflectionCaseCreated}`
+                            : msg.lastAction === 'case_resolved'
+                            ? `Case Resolved: ${msg.deflectionCaseCreated}`
+                            : `Open Case in Support Center: ${msg.deflectionCaseCreated}`}
+                        </span>
+                        <ExternalLink className="w-3 h-3" />
+                      </button>
                     </div>
                   )}
 
                   {/* Micro-Feedback & Copy Bar */}
-                  {!isUser && (
+                  {!isUser && msg.id !== 'greeting' && (
                     <div className="mt-2 pt-1.5 border-t border-slate-100/80 flex items-center justify-between text-slate-600 gap-2">
                       <div className="flex items-center gap-2">
                         <button
@@ -1595,7 +2001,24 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
                   <span className="w-1.5 h-1.5 rounded-full bg-[#4F52BD] animate-bounce [animation-delay:0.15s]" />
                   <span className="w-1.5 h-1.5 rounded-full bg-[#4F52BD] animate-bounce [animation-delay:0.3s]" />
                 </div>
-                <span className="text-xs text-slate-500 font-medium">Personal Assistant is analyzing your request...</span>
+                <span className="text-xs text-slate-500 font-medium">
+                  {(() => {
+                    const lastUserText = [...messages].reverse().find((m) => m.sender === 'user')?.text?.toLowerCase() || '';
+                    if (/subscription|service|circuit/i.test(lastUserText) && !/troubleshoot|slow|down|issue/i.test(lastUserText)) {
+                      return 'Checking your subscriptions...';
+                    }
+                    if (/case|ticket|cs\d+/i.test(lastUserText)) {
+                      return 'Loading open cases...';
+                    }
+                    if (/order|ord-/i.test(lastUserText)) {
+                      return 'Checking order status...';
+                    }
+                    if (/troubleshoot|slow|down|issue|light|restart/i.test(lastUserText)) {
+                      return 'Checking troubleshooting step...';
+                    }
+                    return 'Personal Assistant is checking your request...';
+                  })()}
+                </span>
               </div>
             </div>
           )}
@@ -1758,7 +2181,6 @@ export const ServiceNowAutonomousNLQChat: React.FC<ServiceNowAutonomousNLQChatPr
         </form>
 
       </div>
-    </div>
   );
 };
 

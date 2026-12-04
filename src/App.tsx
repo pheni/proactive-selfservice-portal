@@ -31,6 +31,7 @@ import { ClosedCaseDetailPage } from './components/Pages/ClosedCaseDetailPage';
 import { ProfilePreferencesPage } from './components/Pages/ProfilePreferencesPage';
 import { SecurityPage } from './components/Pages/SecurityPage';
 import { ServiceNowAutonomousNLQChat } from './components/ServiceNowAutonomousNLQChat';
+import { ServiceNowBotToBotPremiumChat } from './components/ServiceNowBotToBotPremiumChat';
 import { ServiceNowNativeChatLeft } from './components/ServiceNowNativeChatLeft';
 
 
@@ -39,10 +40,14 @@ export function App() {
     return serviceNowAuthService.isAuthenticated();
   });
 
-  const [nlqChatOpen, setNlqChatOpen] = useState<boolean>(() =>
-    serviceNowAuthService.isAuthenticated() &&
-    (typeof window !== 'undefined' ? localStorage.getItem('sn_feature_now_assist_enabled') !== 'false' : true)
+  const [nlqChatOpen, setNlqChatOpen] = useState<boolean>(false);
+  const [proactiveTeaserDismissed, setProactiveTeaserDismissed] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? sessionStorage.getItem('sn_proactive_teaser_dismissed') === 'true' : false
   );
+  const [proactivePopoverOpen, setProactivePopoverOpen] = useState<boolean>(false);
+  const [popoverPrioFilter, setPopoverPrioFilter] = useState<'all' | 'p1' | 'p2'>('all');
+  const [teaserHovered, setTeaserHovered] = useState<boolean>(false);
+  const [casesTabResetKey, setCasesTabResetKey] = useState<number>(0);
   const [nlqContext, setNlqContext] = useState<VirtualAssistantContext | undefined>(undefined);
   const [nlqTriggerId, setNlqTriggerId] = useState(0);
   const [nowAssistEnabled, setNowAssistEnabled] = useState<boolean>(() =>
@@ -61,12 +66,6 @@ export function App() {
     window.addEventListener('storage', syncFeatureState);
     return () => window.removeEventListener('storage', syncFeatureState);
   }, []);
-
-  useEffect(() => {
-    if (authenticated && nowAssistEnabled) {
-      setNlqChatOpen(true);
-    }
-  }, [authenticated, nowAssistEnabled]);
   const [page, setPage] = useState<PageType>('dashboard');
   const [previousPage, setPreviousPage] = useState<PageType | undefined>(undefined);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -80,7 +79,42 @@ export function App() {
   const [selectedActiveCaseNum, setSelectedActiveCaseNum] = useState<string>(() => serviceNowRestService.getActiveCases()[0]?.caseNumber || '');
   const [selectedClosedCaseNum, setSelectedClosedCaseNum] = useState<string>(() => serviceNowRestService.getClosedCases()[0]?.caseNumber || '');
 
-  const [portalData, setPortalData] = useState<PortalData>(() => serviceNowRestService.getPortalData());
+  const getCachedAccountForUser = (fallbackEmail?: string): { accountName?: string; accountSysId?: string } => {
+    if (typeof window === 'undefined') return {};
+    const email = (
+      fallbackEmail ||
+      sessionStorage.getItem('sn_email') ||
+      localStorage.getItem('sn_email') ||
+      ''
+    ).trim().toLowerCase();
+    if (email) {
+      try {
+        const raw = sessionStorage.getItem(`b2b_account_cache_${email}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.accountName) return parsed;
+        }
+      } catch {
+        // ignore storage parse errors
+      }
+      if (email.endsWith('@tataglobal.com')) {
+        return {
+          accountName: 'Tata B2B Enterprise Services',
+          accountSysId: '66c0d2e02bc4935016f8f0aef291bf09'
+        };
+      }
+    }
+    return {};
+  };
+
+  const [portalData, setPortalData] = useState<PortalData>(() => {
+    const base = serviceNowRestService.getPortalData();
+    const cached = getCachedAccountForUser(base.email);
+    if (cached.accountName && !base.account) {
+      base.account = cached.accountName;
+    }
+    return base;
+  });
   const [timeline, setTimeline] = useState(() => serviceNowRestService.getTimeline());
   const [updates, setUpdates] = useState(() => serviceNowRestService.getApprovedUpdates());
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
@@ -91,6 +125,44 @@ export function App() {
   const [ordersStage, setOrdersStage] = useState<string>('In Provisioning');
   const [outages, setOutages] = useState<any[]>([]);
   const [slaData, setSlaData] = useState<any | null>(null);
+
+  const cleanCaseTitle = (raw?: string) =>
+    String(raw || '')
+      .replace(/^[a-f0-9]{32}:\s*/i, '')
+      .replace(/[:\-\s]*\bundefined\b/gi, '')
+      .trim();
+
+  const activeCasesList = serviceNowRestService.getActiveCases();
+  const p1P2Tickets = [...activeCasesList]
+    .filter((c) => /^(p?1|p?2|critical|high)\b/i.test(String(c.priority || '').trim()))
+    .sort((a, b) => {
+      const aP1 = /1|critical/i.test(String(a.priority || '')) ? 0 : 1;
+      const bP1 = /1|critical/i.test(String(b.priority || '')) ? 0 : 1;
+      return aP1 - bP1;
+    });
+  const p1P2Count = p1P2Tickets.length;
+  const p1OnlyCount = p1P2Tickets.filter((c) => /1|critical/i.test(String(c.priority || ''))).length;
+  const p2OnlyCount = p1P2Count - p1OnlyCount;
+  const visiblePopoverTickets = p1P2Tickets.filter((c) => {
+    if (popoverPrioFilter === 'p1') return /1|critical/i.test(String(c.priority || ''));
+    if (popoverPrioFilter === 'p2') return !/1|critical/i.test(String(c.priority || ''));
+    return true;
+  });
+
+  useEffect(() => {
+    if (!authenticated || !nowAssistEnabled || proactiveTeaserDismissed || proactivePopoverOpen || p1P2Count === 0 || teaserHovered) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setProactiveTeaserDismissed(true);
+      if (typeof window !== 'undefined') sessionStorage.setItem('sn_proactive_teaser_dismissed', 'true');
+    }, 60000);
+    return () => window.clearTimeout(timer);
+  }, [authenticated, nowAssistEnabled, proactiveTeaserDismissed, proactivePopoverOpen, p1P2Count, teaserHovered]);
+  const loggedInUserName =
+    portalData.customer ||
+    (typeof window !== 'undefined' ? sessionStorage.getItem('sn_fullname') || sessionStorage.getItem('sn_username') : '') ||
+    'User';
 
   const handleSyncBackend = async () => {
     setIsSyncing(true);
@@ -113,6 +185,25 @@ export function App() {
       const refreshedPortalData = serviceNowRestService.getPortalData();
       if (accountData?.accountName) {
         refreshedPortalData.account = accountData.accountName;
+        try {
+          const emailKey = (
+            refreshedPortalData.email ||
+            sessionStorage.getItem('sn_email') ||
+            localStorage.getItem('sn_email') ||
+            ''
+          ).trim().toLowerCase();
+          if (emailKey) {
+            sessionStorage.setItem(
+              `b2b_account_cache_${emailKey}`,
+              JSON.stringify({
+                accountName: accountData.accountName,
+                accountSysId: accountData.accountId || ''
+              })
+            );
+          }
+        } catch {
+          // ignore storage quota errors
+        }
       }
       refreshedPortalData.servicesList = freshServices || [];
       if (accountData?.accountName === 'No Account Associated' || !accountData?.accountId) {
@@ -153,6 +244,14 @@ export function App() {
 
   React.useEffect(() => {
     if (authenticated) {
+      const cached = getCachedAccountForUser(portalData.email);
+      if (cached.accountName) {
+        setPortalData((prev) =>
+          prev.account === cached.accountName
+            ? prev
+            : { ...prev, account: cached.accountName! }
+        );
+      }
       handleSyncBackend();
     }
   }, [authenticated]);
@@ -190,11 +289,21 @@ export function App() {
           if (typeof window !== 'undefined') {
             sessionStorage.setItem('sn_portal_authenticated', 'true');
             localStorage.setItem('sn_portal_authenticated', 'true');
+            // Session Lifecycle Hygiene: clear any ended chat sessions on fresh login
+            for (let i = sessionStorage.length - 1; i >= 0; i--) {
+              const k = sessionStorage.key(i);
+              if (k && (k.startsWith('sn_now_assist_chat_session_') || k.startsWith('b2b_va_bot_session_'))) {
+                try {
+                  const parsed = JSON.parse(sessionStorage.getItem(k) || '{}');
+                  if (parsed?.sessionEnded) sessionStorage.removeItem(k);
+                } catch {
+                  // ignore malformed entries
+                }
+              }
+            }
           }
+          setProactiveTeaserDismissed(false);
           setAuthenticated(true);
-          if (localStorage.getItem('sn_feature_now_assist_enabled') !== 'false') {
-            setNlqChatOpen(true);
-          }
           const freshData = serviceNowRestService.getPortalData();
           setPortalData(freshData);
           handleSyncBackend();
@@ -219,6 +328,8 @@ export function App() {
     if (page !== target && page !== 'case-detail' && page !== 'closed-case') {
       setPreviousPage(page);
     }
+    // Clear stale explicit assistant context on page navigation unless set by a CTA
+    setNlqContext(undefined);
     setPage(target);
     setMobileMenu(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -238,7 +349,10 @@ export function App() {
       updates={updates}
       onNavigate={go}
       onOpenVirtualAssistant={openVirtualAssistant}
-      onOpenNlqChat={() => setNlqChatOpen(true)}
+      onOpenNlqChat={() => {
+        setNlqContext(undefined);
+        setNlqChatOpen(true);
+      }}
       onSelectActiveCase={(caseNum) => setSelectedActiveCaseNum(caseNum)}
       onSyncCases={handleSyncBackend}
       isSyncing={isSyncing}
@@ -275,6 +389,7 @@ export function App() {
   if (page === 'cases') {
     content = (
       <ActiveCasesPage
+        key={`cases-${casesTabResetKey}`}
         portalData={portalData}
         onNavigate={go}
         onOpenVirtualAssistant={openVirtualAssistant}
@@ -468,17 +583,71 @@ export function App() {
         />
       )}
 
-      {/* Unified Now Assist Virtual Agent Chat */}
+      {/* Bottom-Left: Independent ServiceNow Premium Virtual Agent (Bot-to-Bot API) */}
+      <ServiceNowBotToBotPremiumChat
+        customerName={portalData.customer || ''}
+        customerEmail={portalData.email || ''}
+        userName={loggedInUserName}
+        accountName={portalData.companyName || portalData.account || 'Enterprise Account'}
+        activePage={page}
+        selectedCase={(() => {
+          if (page !== 'case-detail' || !selectedActiveCaseNum) return undefined;
+          const match = activeCasesList.find((c) => c.caseNumber === selectedActiveCaseNum);
+          return {
+            number: selectedActiveCaseNum,
+            short_description: cleanCaseTitle(match?.description || match?.service || ''),
+            status: match?.status || 'Open',
+            priority: match?.priority || ''
+          };
+        })()}
+        degradedCount={outages.length}
+        openCasesCount={openCasesCount}
+        onNavigateToPage={(targetPage, param) => go(targetPage, param)}
+        onOpenCaseInSupportCenter={(caseNumber) => {
+          setSelectedActiveCaseNum(caseNumber);
+          setPreviousPage('cases');
+          setPage('case-detail');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onCaseMutated={() => {
+          handleSyncBackend();
+        }}
+      />
+
+      {/* Bottom-Right: Existing Personal Assistant (/nlq-chat — UNTOUCHED backend) */}
       <ServiceNowAutonomousNLQChat
         isOpen={nlqChatOpen}
         onClose={() => setNlqChatOpen(false)}
         customerName={portalData.customer || ''}
         customerEmail={portalData.email || ''}
+        userName={loggedInUserName}
+        accountName={portalData.companyName || portalData.account || 'Enterprise Account'}
+        activePage={page}
+        selectedCase={(() => {
+          if (page !== 'case-detail' || !selectedActiveCaseNum) return undefined;
+          const match = activeCasesList.find((c) => c.caseNumber === selectedActiveCaseNum);
+          return {
+            number: selectedActiveCaseNum,
+            short_description: cleanCaseTitle(match?.description || match?.service || ''),
+            status: match?.status || 'Open',
+            priority: match?.priority || ''
+          };
+        })()}
         initialContext={nlqContext}
         contextTriggerId={nlqTriggerId}
         onNavigateToPage={(targetPage, param) => {
           setNlqChatOpen(false);
           go(targetPage, param);
+        }}
+        onOpenCaseInSupportCenter={(caseNumber) => {
+          setSelectedActiveCaseNum(caseNumber);
+          setPreviousPage('cases');
+          setPage('case-detail');
+          setNlqChatOpen(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onCaseMutated={() => {
+          handleSyncBackend();
         }}
       />
 
@@ -491,31 +660,196 @@ export function App() {
         />
       )}
 
-      {/* Unified Floating Personal Assistant Launcher */}
+      {/* Bottom-Right Non-Blocking Floating Proactive Teaser + Popover + Personal Assistant Launcher */}
       {!nlqChatOpen && (
-        <button
-          type="button"
-          onClick={() => {
-            setNlqContext(undefined);
-            setNlqChatOpen(true);
-          }}
-          className={`fixed bottom-5 right-5 z-40 flex items-center gap-2.5 rounded-full px-4 py-2.5 text-xs font-semibold shadow-xl border transition-all hover:scale-[1.03] cursor-pointer ${
-            nowAssistEnabled
-              ? 'bg-[#032D42] hover:bg-[#0B4664] text-white border-[#1E5370]'
-              : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-300'
-          }`}
-          title={nowAssistEnabled ? 'Open Personal Assistant' : 'Personal Assistant is currently disabled in Profile Preferences'}
-        >
-          <span className={`w-6 h-6 rounded-full flex items-center justify-center ${
-            nowAssistEnabled
-              ? 'bg-gradient-to-br from-[#4F52BD] to-[#7C3AED]'
-              : 'bg-slate-300'
-          }`}>
-            <Sparkles className="w-3.5 h-3.5 text-white" />
-          </span>
-          <span>{nowAssistEnabled ? 'Personal Assistant' : 'Personal Assistant · Off'}</span>
-          <span className={`w-2 h-2 rounded-full ${nowAssistEnabled ? 'bg-[#62D84E]' : 'bg-slate-400'}`} />
-        </button>
+        <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-2.5 pointer-events-none">
+          {nowAssistEnabled && proactivePopoverOpen && p1P2Count > 0 && (
+            <div
+              role="dialog"
+              aria-label="Active P1 and P2 Tickets"
+              onMouseEnter={() => setTeaserHovered(true)}
+              onMouseLeave={() => setTeaserHovered(false)}
+              className="pointer-events-auto w-[360px] max-w-[calc(100vw-2rem)] max-h-[min(460px,calc(100vh-6rem))] flex flex-col bg-white border border-slate-200 shadow-2xl rounded-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-2"
+            >
+              <div className="bg-[#032D42] text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+                <div>
+                  <div className="text-xs font-bold">Active P1 & P2 Account Cases ({p1P2Count})</div>
+                  <div className="text-[10.5px] text-slate-300">Account-wide priority incident summary ({portalData.companyName || 'Enterprise Account'})</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setProactivePopoverOpen(false)}
+                  aria-label="Close P1/P2 popover"
+                  className="text-slate-300 hover:text-white font-bold px-1.5 py-0.5 rounded hover:bg-white/10 cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+              {p1P2Count > 3 && (
+                <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center gap-1.5 shrink-0">
+                  {([
+                    { key: 'all', label: `All (${p1P2Count})` },
+                    { key: 'p1', label: `P1 (${p1OnlyCount})` },
+                    { key: 'p2', label: `P2 (${p2OnlyCount})` }
+                  ] as const).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setPopoverPrioFilter(tab.key)}
+                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold transition cursor-pointer ${
+                        popoverPrioFilter === tab.key
+                          ? 'bg-[#032D42] text-white'
+                          : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="flex-1 overflow-y-auto divide-y divide-slate-100 p-2 space-y-1">
+                {visiblePopoverTickets.map((t) => {
+                  const cleanDesc = cleanCaseTitle(t.description);
+                  return (
+                    <button
+                      key={t.caseNumber}
+                      type="button"
+                      onClick={() => {
+                        setProactivePopoverOpen(false);
+                        setProactiveTeaserDismissed(true);
+                        if (typeof window !== 'undefined') sessionStorage.setItem('sn_proactive_teaser_dismissed', 'true');
+                        setNlqContext({
+                          caseNumber: t.caseNumber,
+                          serviceName: cleanCaseTitle(t.service || cleanDesc),
+                          status: `${t.priority} · ${t.status}`
+                        });
+                        setNlqTriggerId((n) => n + 1);
+                        setNlqChatOpen(true);
+                      }}
+                      className="w-full text-left p-2 rounded-xl hover:bg-slate-50 space-y-1 transition cursor-pointer group"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-bold text-[#032D42] group-hover:text-[#0F766E]">{t.caseNumber}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border leading-none ${
+                              /1|critical/i.test(String(t.priority))
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {t.priority}
+                          </span>
+                          <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-full">
+                            {t.status}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[11.5px] text-slate-700 line-clamp-2">{cleanDesc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="p-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProactivePopoverOpen(false);
+                    setProactiveTeaserDismissed(true);
+                    if (typeof window !== 'undefined') sessionStorage.setItem('sn_proactive_teaser_dismissed', 'true');
+                    setNlqContext({
+                      caseNumber: '',
+                      caseNumbers: p1P2Tickets.map((t) => t.caseNumber),
+                      serviceName: '',
+                      status: `${p1P2Count} Active Account P1/P2 Cases`
+                    });
+                    setNlqTriggerId((n) => n + 1);
+                    setNlqChatOpen(true);
+                  }}
+                  className="flex-1 py-2 px-3 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                >
+                  Get Help Now
+                </button>
+                <button
+                  type="button"
+                  title="Open full Support Center"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setProactivePopoverOpen(false);
+                    setProactiveTeaserDismissed(true);
+                    setSelectedActiveCaseNum('');
+                    setSelectedClosedCaseNum('');
+                    setPreviousPage(undefined);
+                    setCasesTabResetKey((k) => k + 1);
+                    go('cases');
+                  }}
+                  className="py-2 px-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-[#032D42] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap"
+                >
+                  Support Center
+                </button>
+              </div>
+            </div>
+          )}
+
+          {nowAssistEnabled && !proactiveTeaserDismissed && !proactivePopoverOpen && p1P2Count > 0 && (
+            <div
+              onMouseEnter={() => setTeaserHovered(true)}
+              onMouseLeave={() => setTeaserHovered(false)}
+              className="pointer-events-auto max-w-[320px] bg-white border border-amber-300 shadow-lg rounded-2xl px-3.5 py-2.5 text-xs text-slate-800 flex items-start gap-2 animate-in fade-in slide-in-from-bottom-2"
+            >
+              <button
+                type="button"
+                onClick={() => setProactivePopoverOpen(true)}
+                className="text-left flex-1 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5 font-bold text-amber-800 mb-0.5">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                  <span>Priority Incident Alert</span>
+                </span>
+                <span className="block text-[11.5px] text-slate-700 leading-snug">
+                  Hi {loggedInUserName}, your account has {p1P2Count} open P1/P2 {p1P2Count === 1 ? 'case' : 'cases'} — need help?
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProactiveTeaserDismissed(true);
+                  if (typeof window !== 'undefined') sessionStorage.setItem('sn_proactive_teaser_dismissed', 'true');
+                }}
+                aria-label="Dismiss proactive alert teaser"
+                className="text-slate-400 hover:text-slate-700 font-bold px-1 cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setProactivePopoverOpen(false);
+              setProactiveTeaserDismissed(true);
+              setNlqContext(undefined);
+              setNlqChatOpen(true);
+            }}
+            className={`pointer-events-auto flex items-center gap-2.5 rounded-full px-4 py-2.5 text-xs font-semibold shadow-xl border transition-all hover:scale-[1.03] cursor-pointer ${
+              nowAssistEnabled
+                ? 'bg-[#032D42] hover:bg-[#0B4664] text-white border-[#1E5370]'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-300'
+            }`}
+            title={nowAssistEnabled ? 'Open Personal Assistant' : 'Personal Assistant is currently disabled in Profile Preferences'}
+          >
+            <span className={`w-6 h-6 rounded-full flex items-center justify-center ${
+              nowAssistEnabled
+                ? 'bg-gradient-to-br from-[#4F52BD] to-[#7C3AED]'
+                : 'bg-slate-300'
+            }`}>
+              <Sparkles className="w-3.5 h-3.5 text-white" />
+            </span>
+            <span>{nowAssistEnabled ? 'Personal Assistant' : 'Personal Assistant · Off'}</span>
+            <span className={`w-2 h-2 rounded-full ${nowAssistEnabled ? 'bg-[#62D84E]' : 'bg-slate-400'}`} />
+          </button>
+        </div>
       )}
 
     </div>

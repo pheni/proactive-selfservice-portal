@@ -143,7 +143,7 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
   };
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // 1. DOMAIN PARTITIONING: CORE WAN & CIRCUITS (Live from sn_install_base_sold_product)
+  // 1. DOMAIN PARTITIONING: CORE WAN & CIRCUITS (Live from sn_prd_invt_product_inventory)
   // Strict filter: Excludes Mobile SIMs, SIP Voice Trunks, and Dedicated Fiber
   // ─────────────────────────────────────────────────────────────────────────────
   const wanCircuits = useMemo(() => {
@@ -589,7 +589,7 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
               className="flex items-center gap-2 text-xs py-2 px-3.5 border-teal-500/40 text-teal-800 bg-teal-50/70 hover:bg-teal-100/80 shadow-xs whitespace-nowrap"
             >
               <Sparkles className="h-4 w-4 text-teal-600" />
-              <span>Ask Now Assist</span>
+              <span>Ask Personal Assistant</span>
             </Button>
           )}
         </div>
@@ -997,8 +997,8 @@ export const MyServicesPage: React.FC<MyServicesPageProps> = ({
                                     status: service.status,
                                     category: service.category
                                   })}
-                                  title="Ask Now Assist about this circuit"
-                                  aria-label={`Ask Now Assist about ${service.name}`}
+                                  title="Ask Personal Assistant about this circuit"
+                                  aria-label={`Ask Personal Assistant about ${service.name}`}
                                   className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-lg border border-teal-500/40 bg-teal-50/70 text-teal-700 hover:bg-teal-100 transition cursor-pointer"
                                 >
                                   <Sparkles className="h-3.5 w-3.5" />

@@ -129,6 +129,7 @@ export interface ClosedCaseItem {
 
 export interface VirtualAssistantContext {
   caseNumber: string;
+  caseNumbers?: string[];
   serviceName: string;
   serviceId?: string;
   status?: string;

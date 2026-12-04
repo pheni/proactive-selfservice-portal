@@ -1217,7 +1217,7 @@ class ServiceNowRestService {
 
     let serviceName = (typeof record.business_service === 'object' && record.business_service?.display_value)
       ? record.business_service.display_value
-      : (record.service_offering?.display_value || record.cmdb_ci?.display_value || record.service_name || record.service);
+      : (record.service_offering?.display_value || record.product_inventory?.display_value || record.service_name || record.service);
 
     if (!serviceName) {
       const text = ((record.short_description || '') + ' ' + (record.description || '') + ' ' + (record.category || '')).toLowerCase();
@@ -1241,6 +1241,7 @@ class ServiceNowRestService {
     const cleanDescText = (val: any): string => {
       if (val === undefined || val === null) return '';
       return String(val)
+        .replace(/^[a-f0-9]{32}:\s*/i, '')
         .replace(/[:\-\s]*\bundefined\b/gi, '')
         .replace(/\bnull\b/gi, '')
         .trim();
@@ -1248,12 +1249,12 @@ class ServiceNowRestService {
     const safeShortDesc = cleanDescText(record.short_description);
     const safeDesc = cleanDescText(record.description);
 
-    const rawCmdbCi = typeof record.cmdb_ci === 'object' ? record.cmdb_ci?.display_value : record.cmdb_ci;
+    const rawInventoryRef = typeof record.product_inventory === 'object' ? record.product_inventory?.display_value : record.product_inventory;
     const candidateServiceIds = [
       record.service_id,
       record.serviceId,
-      record.asset?.display_value,
-      rawCmdbCi
+      record.subscription_id,
+      rawInventoryRef
     ].filter((v) => typeof v === 'string' && v.trim() && !/^[a-f0-9]{32}$/i.test(v.trim()));
     let serviceId: string | undefined = candidateServiceIds[0] ? String(candidateServiceIds[0]).trim() : undefined;
     if (!serviceId) {
@@ -1336,7 +1337,7 @@ class ServiceNowRestService {
   private mapRecordToClosedCase(record: any, idx: number = 0): ClosedCaseItem {
     let serviceName = (typeof record.business_service === 'object' && record.business_service?.display_value)
       ? record.business_service.display_value
-      : (record.service_offering?.display_value || record.cmdb_ci?.display_value || record.service_name || record.service);
+      : (record.service_offering?.display_value || record.product_inventory?.display_value || record.service_name || record.service);
 
     if (!serviceName) {
       const text = ((record.short_description || '') + ' ' + (record.description || '') + ' ' + (record.category || '')).toLowerCase();
@@ -1360,6 +1361,7 @@ class ServiceNowRestService {
     const cleanDescText = (val: any): string => {
       if (val === undefined || val === null) return '';
       return String(val)
+        .replace(/^[a-f0-9]{32}:\s*/i, '')
         .replace(/[:\-\s]*\bundefined\b/gi, '')
         .replace(/\bnull\b/gi, '')
         .trim();
@@ -1367,12 +1369,12 @@ class ServiceNowRestService {
     const safeShortDesc = cleanDescText(record.short_description);
     const safeDesc = cleanDescText(record.description);
 
-    const rawCmdbCi = typeof record.cmdb_ci === 'object' ? record.cmdb_ci?.display_value : record.cmdb_ci;
+    const rawInventoryRef = typeof record.product_inventory === 'object' ? record.product_inventory?.display_value : record.product_inventory;
     const candidateServiceIds = [
       record.service_id,
       record.serviceId,
-      record.asset?.display_value,
-      rawCmdbCi
+      record.subscription_id,
+      rawInventoryRef
     ].filter((v) => typeof v === 'string' && v.trim() && !/^[a-f0-9]{32}$/i.test(v.trim()));
     let serviceId: string | undefined = candidateServiceIds[0] ? String(candidateServiceIds[0]).trim() : undefined;
     if (!serviceId) {

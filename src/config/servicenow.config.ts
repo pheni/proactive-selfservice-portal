@@ -22,6 +22,7 @@ export const SERVICENOW_CONFIG = {
 
   // Scripted REST Endpoints for B2C Telecom Selfcare (dev475107)
   scriptedNativeVaPath: "/api/sn_itsm_gen_ai/b2c_telecom_selfcare/native_va_chat",
+  scriptedBotToBotPath: "/api/sn_itsm_gen_ai/b2c_telecom_selfcare/bot_to_bot_chat",
   scriptedAiChatPath: "/api/sn_itsm_gen_ai/b2c_telecom_selfcare/ai-chat",
   scriptedB2CServicesPath: "/api/sn_itsm_gen_ai/b2c_telecom_selfcare/services",
 

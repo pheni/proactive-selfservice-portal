@@ -399,7 +399,9 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             {showKpiSkeleton ? (
               <div className="mt-2 h-7 w-24 rounded-lg bg-slate-200 animate-pulse" />
             ) : (
-              <div className="mt-2 text-2xl font-black text-[#092E4C]">{totalServices} Assets</div>
+              <div className="mt-2 text-2xl font-black text-[#092E4C]">
+                {totalServices} {totalServices === 1 ? 'Subscription' : 'Subscriptions'}
+              </div>
             )}
           </Card>
         </div>

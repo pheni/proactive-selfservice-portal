@@ -148,7 +148,7 @@ export const ActiveCasesPage: React.FC<ActiveCasesPageProps> = ({
             className="flex items-center gap-2 text-xs py-2 px-3 border-teal-500/30 text-teal-800 bg-teal-50/50 hover:bg-teal-100/70"
           >
             <Sparkles className="h-4 w-4 text-teal-600" />
-            <span>Ask Now Assist</span>
+            <span>Ask Personal Assistant</span>
           </Button>
         </div>
       </div>
@@ -259,7 +259,7 @@ export const ActiveCasesPage: React.FC<ActiveCasesPageProps> = ({
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-600 text-white shadow-xs">
                   <Sparkles className="h-6 w-6" />
                 </div>
-                <h3 className="mt-4 font-extrabold text-slate-900 text-base">Ask Now Assist</h3>
+                <h3 className="mt-4 font-extrabold text-slate-900 text-base">Ask Personal Assistant</h3>
                 <p className="mt-2 text-xs text-slate-600 leading-relaxed">
                   Instant AI line diagnostics, circuit telemetry analysis, and automated priority routing without hold times.
                 </p>
@@ -276,7 +276,7 @@ export const ActiveCasesPage: React.FC<ActiveCasesPageProps> = ({
                 }}
               >
                 <Sparkles className="h-4 w-4" />
-                <span>Launch Now Assist</span>
+                <span>Launch Personal Assistant</span>
               </Button>
             </Card>
 
@@ -457,7 +457,7 @@ export const ActiveCasesPage: React.FC<ActiveCasesPageProps> = ({
                       className="flex items-center gap-1.5 text-[11px] py-1.5 px-2.5 bg-white border-teal-500/40 text-teal-800 hover:bg-teal-50 shrink-0 whitespace-nowrap"
                     >
                       <Sparkles className="h-3.5 w-3.5 text-teal-600" />
-                      <span>Ask Now Assist</span>
+                      <span>Ask Personal Assistant</span>
                     </Button>
 
                     <button

@@ -209,12 +209,12 @@ export const TopHeaderBar: React.FC<TopHeaderBarProps> = ({
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100">
-                  {/* 1. Circuits / Sold Products (sn_install_base_sold_product) */}
+                  {/* 1. Circuits / Subscriptions (sn_prd_invt_product_inventory) */}
                   {searchResults.circuits.length > 0 && (
                     <div className="p-2">
                       <div className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-teal-800 flex items-center gap-1.5">
                         <Network className="h-3 w-3 text-teal-600" />
-                        <span>Telecom Circuits & Assets ({searchResults.circuits.length})</span>
+                        <span>Telecom Circuits & Subscriptions ({searchResults.circuits.length})</span>
                       </div>
                       {searchResults.circuits.map((svc) => (
                         <div

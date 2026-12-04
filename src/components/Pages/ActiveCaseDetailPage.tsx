@@ -351,7 +351,7 @@ export const ActiveCaseDetailPage: React.FC<ActiveCaseDetailPageProps> = ({
             className="text-xs py-2 px-3 flex items-center gap-1.5 border-teal-500/40 text-teal-800 bg-teal-50/70 hover:bg-teal-100/80 shadow-xs"
           >
             <Sparkles className="h-3.5 w-3.5 text-teal-600" />
-            <span>Ask Now Assist</span>
+            <span>Ask Personal Assistant</span>
           </Button>
 
           <Button 
@@ -408,7 +408,7 @@ export const ActiveCaseDetailPage: React.FC<ActiveCaseDetailPageProps> = ({
         <p className="text-xs text-slate-500 flex items-center gap-2">
           <span>Service: <strong className="text-slate-800">{activeCase.service}</strong></span>
           <span>•</span>
-          <span>Asset ID: <strong className="font-mono text-slate-800">
+          <span>Subscription ID: <strong className="font-mono text-slate-800">
             {activeCase.serviceId && !/^[a-f0-9]{32}$/i.test(String(activeCase.serviceId).trim())
               ? activeCase.serviceId
               : 'Circuit Pending Mapping'}
